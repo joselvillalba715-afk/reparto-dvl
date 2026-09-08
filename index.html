@@ -172,6 +172,11 @@
           <button class="btn btn-primary" onclick="switchTab('envases')">Ver y aprobar</button>
         </div>
       </div>
+      <div id="alertaDeudaViejaCard" class="card hidden" style="border:2px solid var(--amber); background:var(--amber-bg);">
+        <h2 style="margin:0; color:var(--amber);">📦 Clientes con deuda de envases hace más de una semana</h2>
+        <div class="sub" style="margin:4px 0 10px;">Los choferes también ven esta lista — si pasan cerca, les pueden preguntar si ya tienen los cajones para devolver.</div>
+        <div id="alertaDeudaViejaLista"></div>
+      </div>
       <div class="card">
         <h2>Estado del día</h2>
         <div class="sub" id="dashDate">—</div>
@@ -417,6 +422,10 @@
         <label>Buscar cliente deudor</label>
         <input type="text" id="driverDeudorSearch" placeholder="Nombre o número..." oninput="renderBusquedaDeudorChofer()">
       </div>
+      <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:400; margin-bottom:10px;">
+        <input type="checkbox" id="driverSoloDeudaVieja" onchange="renderBusquedaDeudorChofer()" style="width:18px; height:18px;">
+        Mostrar solo los que deben hace más de una semana
+      </label>
       <div id="driverDeudorResults"></div>
     </div>
     <div id="driverSolicitudForm" class="card hidden">
@@ -934,6 +943,7 @@ async function abrirCuentaCorrienteChofer(){
   document.getElementById('driverView').classList.add('hidden');
   document.getElementById('driverCuentaCorrienteView').classList.remove('hidden');
   document.getElementById('driverDeudorSearch').value = '';
+  document.getElementById('driverSoloDeudaVieja').checked = false;
   document.getElementById('driverSolicitudForm').classList.add('hidden');
   document.getElementById('driverDeudorResults').innerHTML = `<div class="sub">Cargando...</div>`;
   try {
@@ -952,35 +962,39 @@ function cerrarCuentaCorrienteChofer(){
 }
 function renderBusquedaDeudorChofer(){
   const q = (document.getElementById('driverDeudorSearch')?.value || '').trim().toLowerCase();
+  const soloViejas = document.getElementById('driverSoloDeudaVieja')?.checked;
   const el = document.getElementById('driverDeudorResults');
   if(!DEUDORES_CACHE.length){
     el.innerHTML = `<div class="sub">Por ahora no hay ningún cliente con deuda de envases registrada. Si sabés que alguien debe, pedile al administrador que apriete "Recalcular saldos" en su panel.</div>`;
     return;
   }
 
-  const ordenados = DEUDORES_CACHE.slice().sort((a,b)=>{
-    const totalA = Object.values(a.envaseSaldo||{}).reduce((x,y)=>x+y,0);
-    const totalB = Object.values(b.envaseSaldo||{}).reduce((x,y)=>x+y,0);
-    return totalB - totalA;
+  const conDias = DEUDORES_CACHE.map(c=>{
+    const fechaMasVieja = fechaDeudaMasVieja(c.envaseDebeDesde);
+    return { ...c, diasDeuda: fechaMasVieja ? diasDeDeuda(fechaMasVieja) : 0 };
   });
 
-  const lista = q.length >= 2
+  const ordenados = conDias.slice().sort((a,b)=> b.diasDeuda - a.diasDeuda);
+
+  let lista = q.length >= 2
     ? ordenados.filter(c => (c.nombre||'').toLowerCase().includes(q) || (c.numero||'').toLowerCase().includes(q))
     : ordenados;
+  if(soloViejas) lista = lista.filter(c => c.diasDeuda > 7);
 
   const mostrar = lista.slice(0, 150);
   const filasHtml = mostrar.map(c=>{
     const badges = TIPOS_ENVASE.filter(t=>c.envaseSaldo?.[t]).map(t=>`<span class="badge debe">${t}: ${formatCajones(t, c.envaseSaldo[t])}</span>`).join(' ');
+    const avisoViejo = c.diasDeuda > 7 ? `<span class="badge rechazado" style="margin-left:4px;">hace ${c.diasDeuda} días</span>` : '';
     return `
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid #ece9df; flex-wrap:wrap;">
-        <div><b>${c.nombre}</b> ${c.numero?`<span style="color:var(--ink-soft); font-size:12px;">#${c.numero}</span>`:''}<div style="margin-top:3px;">${badges}</div></div>
+        <div><b>${c.nombre}</b> ${c.numero?`<span style="color:var(--ink-soft); font-size:12px;">#${c.numero}</span>`:''}<div style="margin-top:3px;">${badges}${avisoViejo}</div></div>
         <button class="btn btn-primary" style="padding:7px 14px; font-size:12.5px;" onclick="elegirDeudorChofer('${c.id}','${(c.nombre||'').replace(/'/g,"\\'")}')">Elegir</button>
       </div>`;
   }).join('') || `<div class="sub">No encontré clientes deudores con "${q}".</div>`;
 
   const encabezado = q.length >= 2
     ? `<div class="sub" style="margin-bottom:10px;">${lista.length} resultado${lista.length===1?'':'s'} para "${q}"</div>`
-    : `<div class="sub" style="margin-bottom:10px;">${lista.length} clientes con deuda, ordenados de mayor a menor.</div>`;
+    : `<div class="sub" style="margin-bottom:10px;">${lista.length} clientes con deuda, ordenados por más tiempo debiendo.</div>`;
   const pie = lista.length > 150
     ? `<div class="sub" style="margin-top:8px;">Mostrando 150 de ${lista.length} — usá el buscador para acotar.</div>`
     : '';
@@ -1079,6 +1093,37 @@ async function loadClientes(){
   const { db, collection, getDocs } = window.__fb;
   const snap = await getDocs(collection(db, 'clientes_reparto'));
   CLIENTES = snap.docs.map(d=>({id:d.id, ...d.data()}));
+  renderAlertaDeudaVieja();
+}
+
+function renderAlertaDeudaVieja(){
+  const card = document.getElementById('alertaDeudaViejaCard');
+  const el = document.getElementById('alertaDeudaViejaLista');
+  if(!card || !el) return;
+  const LIMITE_DIAS = 7;
+  const conDeudaVieja = CLIENTES
+    .map(c=>{
+      const fechaMasVieja = fechaDeudaMasVieja(c.envaseDebeDesde);
+      const dias = fechaMasVieja ? diasDeDeuda(fechaMasVieja) : 0;
+      return { cliente: c, dias };
+    })
+    .filter(x => x.dias > LIMITE_DIAS)
+    .sort((a,b)=> b.dias - a.dias);
+
+  if(!conDeudaVieja.length){
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+  el.innerHTML = conDeudaVieja.map(({cliente, dias})=>{
+    const saldo = cliente.envaseSaldo || {};
+    const badges = TIPOS_ENVASE.filter(t=>saldo[t]>0).map(t=>`<span class="badge debe">${t}: ${formatCajones(t, saldo[t])}</span>`).join(' ');
+    return `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid rgba(0,0,0,.08); flex-wrap:wrap;">
+        <div><b>${cliente.nombre}</b> ${cliente.numero?`<span style="color:var(--ink-soft); font-size:12px;">#${cliente.numero}</span>`:''} <span style="margin-left:6px;">${badges}</span></div>
+        <span style="font-weight:700; color:var(--amber);">hace ${dias} días</span>
+      </div>`;
+  }).join('');
 }
 
 let CHOFERES_CONOCIDOS = [];
@@ -1522,6 +1567,25 @@ async function guardarRutaDelDia(){
 /* =======================================================================
    DASHBOARD (ADMIN)
    ======================================================================= */
+// Efectivo ya confirmado (de entregas hechas) + una proyección de lo que falta cobrar.
+// Para lo pendiente, asume que se cobra en efectivo salvo la parte que ya tiene una
+// transferencia marcada de antemano (esa plata no la va a traer en mano el chofer).
+function calcularEfectivoProyectado(lista){
+  let confirmado = 0, estimadoPendiente = 0;
+  lista.forEach(e=>{
+    if(e.estado === 'entregado'){
+      if(e.formaPago === 'mixto') confirmado += (e.montos?.efectivo || 0);
+      else if(e.formaPago === 'efectivo') confirmado += (e.totalCobrado ?? e.montoBoleta ?? 0);
+    } else if(e.estado === 'pendiente'){
+      const boleta = e.montoBoleta || 0;
+      const yaTransferido = e.anticipo?.monto || 0;
+      estimadoPendiente += Math.max(0, boleta - yaTransferido);
+    }
+    // rechazado no suma nada
+  });
+  return { confirmado, estimadoPendiente, total: confirmado + estimadoPendiente };
+}
+
 function resumenPagosHtml(pagos){
   const total = pagos.efectivo + pagos.transferencia + pagos.qr;
   const items = [
@@ -1542,9 +1606,9 @@ function resumenPagosHtml(pagos){
 async function renderDashboard(){
   const fecha = todayStr();
   document.getElementById('dashDate').textContent = fmtDate(fecha) + ' — actualiza en vivo';
-  const { db, collection, query, where, onSnapshot } = window.__fb;
+  const { db, collection, query, where, onSnapshot, doc, getDoc } = window.__fb;
   const q = query(collection(db,'entregas'), where('fecha','==',fecha));
-  onSnapshot(q, (snap)=>{
+  onSnapshot(q, async (snap)=>{
     const entregas = snap.docs.map(d=>({id:d.id, ...d.data()}));
     const byGrupo = {};
     entregas.forEach(e=>{
@@ -1558,6 +1622,7 @@ async function renderDashboard(){
     const rechazadosDia = entregas.filter(e=>e.estado==='rechazado').length;
     const pendientesDia = totalDia - entregadosDia - rechazadosDia;
     const pagosDia = calcularDesglosePago(entregas);
+    const totalBoletaDia = entregas.reduce((sum,e)=> sum + (e.montoBoleta||0), 0);
 
     document.getElementById('dashSummary').innerHTML = totalDia
       ? `<div style="display:flex; gap:20px; flex-wrap:wrap; align-items:baseline;">
@@ -1566,23 +1631,56 @@ async function renderDashboard(){
           <span style="color:${pendientesDia>0?'var(--amber)':'var(--green)'}; font-weight:600;">${pendientesDia} pendientes en total</span>
         </div>
         <div class="sub" style="margin:6px 0 0;">El detalle de cada viaje está en las tarjetas de abajo — tocá el título para desplegarlo.</div>
+        <div style="font-weight:700; font-size:16px; margin-top:10px;">El total del día es: $${totalBoletaDia.toLocaleString('es-AR')}</div>
         <div style="border-top:1px solid var(--line); margin-top:10px;">${resumenPagosHtml(pagosDia)}</div>`
       : `<div class="sub">Todavía no armaste ningún reparto hoy.</div>`;
 
     window.__ENTREGAS_HOY_ADMIN = {};
     entregas.forEach(e=> window.__ENTREGAS_HOY_ADMIN[e.id] = e);
-    document.getElementById('dashByCamion').innerHTML = Object.keys(byGrupo).sort().map(key=>{
-      const g = byGrupo[key];
+
+    const grupos = Object.keys(byGrupo).sort().map(k=>byGrupo[k]);
+
+    // Trae la carga inicial de cada camión/viaje, para calcular cuántos vacíos debería devolver cada uno
+    const cargasPorGrupo = await Promise.all(grupos.map(g=>
+      getDoc(doc(db,'cargas_camion', `${fecha}_${g.camion}_v${g.viaje}`))
+    ));
+
+    document.getElementById('dashByCamion').innerHTML = grupos.map((g, idx)=>{
       const entregadosG = g.lista.filter(e=>e.estado==='entregado').length;
       const rechazadosG = g.lista.filter(e=>e.estado==='rechazado').length;
       const pendientesG = g.lista.length - entregadosG - rechazadosG;
       const choferGrupo = g.lista.find(e=>e.choferNombre)?.choferNombre;
       const pagosG = calcularDesglosePago(g.lista);
+      const totalBoletaG = g.lista.reduce((sum,e)=> sum + (e.montoBoleta||0), 0);
+
+      // Vacíos que debería traer este camión: carga inicial − prestado + devuelto − vendido (equivalente)
+      const cargaCamion = cargasPorGrupo[idx].exists() ? cargasPorGrupo[idx].data() : {};
+      const tiposMov = {};
+      g.lista.forEach(e=>{
+        const envases = e.envases || {};
+        Object.keys(envases).forEach(tipo=>{
+          tiposMov[tipo] = tiposMov[tipo] || {prestado:0, devuelto:0, vendidoBotellas:0};
+          tiposMov[tipo].prestado += envases[tipo].prestaron||0;
+          tiposMov[tipo].devuelto += envases[tipo].devolvieron||0;
+          tiposMov[tipo].vendidoBotellas += envases[tipo].vendieron||0;
+        });
+      });
+      const vaciosTxt = TIPOS_ENVASE.map(tipo=>{
+        if(!(cargaCamion[tipo] > 0)) return null;
+        const por = BOTELLAS_POR_CAJON[tipo] || 1;
+        const d = tiposMov[tipo] || {prestado:0, devuelto:0, vendidoBotellas:0};
+        const debeVolver = (cargaCamion[tipo]||0) - d.prestado + d.devuelto - (d.vendidoBotellas/por);
+        return `${tipo}: ${formatCajones(tipo, debeVolver)}`;
+      }).filter(Boolean).join(' · ');
+
       return `
       <details class="card">
-        <summary style="cursor:pointer; list-style:none; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <h2 style="margin:0;">${g.camion} · Viaje ${g.viaje}${choferGrupo ? ' — '+choferGrupo : ''}</h2>
-          <span class="sub" style="margin:0;">${entregadosG}/${g.lista.length} entregados${rechazadosG ? ` · ${rechazadosG} rechazados` : ''} · <b style="color:${pendientesG>0?'var(--amber)':'var(--green)'};">${pendientesG} pendientes</b></span>
+        <summary style="cursor:pointer; list-style:none; display:flex; flex-direction:column; gap:5px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h2 style="margin:0;">${g.camion} · Viaje ${g.viaje}${choferGrupo ? ' — '+choferGrupo : ''}</h2>
+            <span class="sub" style="margin:0;">${entregadosG}/${g.lista.length} entregados${rechazadosG ? ` · ${rechazadosG} rechazados` : ''} · <b style="color:${pendientesG>0?'var(--amber)':'var(--green)'};">${pendientesG} pendientes</b></span>
+          </div>
+          <div class="sub" style="margin:0; font-weight:600; color:var(--ink);">El total del reparto es: $${totalBoletaG.toLocaleString('es-AR')}${vaciosTxt ? ` &nbsp;·&nbsp; 📦 Vacíos a devolver: ${vaciosTxt}` : ''}</div>
         </summary>
         <div style="border-top:1px solid var(--line); border-bottom:1px solid #ece9df; margin:8px 0 4px;">${resumenPagosHtml(pagosG)}</div>
         <div style="display:flex; justify-content:flex-end; margin:10px 0 6px;">
@@ -1879,7 +1977,7 @@ async function aplicarAjusteEnvase(clienteId, tipo, movimiento, cantidad, nota, 
   const clienteRef = doc(db,'clientes_reparto', clienteId);
   const fechaHoy = todayStr();
   const ajusteId = `manual_${Date.now()}`;
-  let nombreCliente = '', numeroCliente = '', saldoFinal = {};
+  let nombreCliente = '', numeroCliente = '', saldoFinal = {}, debeDesdeFinal = {};
 
   await runTransaction(db, async (tx)=>{
     const snap = await tx.get(clienteRef);
@@ -1910,14 +2008,15 @@ async function aplicarAjusteEnvase(clienteId, tipo, movimiento, cantidad, nota, 
       }
     };
     saldoFinal = nuevoSaldo;
+    debeDesdeFinal = nuevoDebeDesde;
     tx.update(clienteRef, { envaseSaldo: nuevoSaldo, envaseDebeDesde: nuevoDebeDesde, envaseHistorial: nuevoHistorial });
   });
 
-  // Sincroniza el espejo liviano de deudores (solo nombre + saldo, sin dirección ni teléfono)
+  // Sincroniza el espejo liviano de deudores (solo nombre + saldo + desde cuándo debe, sin dirección ni teléfono)
   const debeAlgo = Object.values(saldoFinal).some(v => v > 0);
   const espejoRef = doc(db, 'deudores_envases', clienteId);
   if(debeAlgo){
-    await setDoc(espejoRef, { nombre: nombreCliente, numero: numeroCliente, envaseSaldo: saldoFinal });
+    await setDoc(espejoRef, { nombre: nombreCliente, numero: numeroCliente, envaseSaldo: saldoFinal, envaseDebeDesde: debeDesdeFinal });
   } else {
     await deleteDoc(espejoRef).catch(()=>{});
   }
@@ -2107,6 +2206,20 @@ function fmtFechaCorta(iso){
   return `${d}/${m}`;
 }
 
+function diasDeDeuda(fechaISO){
+  if(!fechaISO) return 0;
+  const inicio = new Date(fechaISO+'T00:00:00');
+  const hoy = new Date(todayStr()+'T00:00:00');
+  return Math.round((hoy - inicio) / 86400000);
+}
+
+// Fecha más vieja entre todos los productos que un cliente debe (para saber hace cuánto arrastra deuda)
+function fechaDeudaMasVieja(envaseDebeDesde){
+  const fechas = Object.values(envaseDebeDesde || {}).filter(Boolean);
+  if(!fechas.length) return null;
+  return fechas.sort()[0];
+}
+
 function toggleHistorial(clienteId){
   const row = document.getElementById(`hist-${clienteId}`);
   if(row) row.classList.toggle('hidden');
@@ -2160,7 +2273,7 @@ async function recalcularTodosLosSaldos(){
         const debeAlgo = Object.values(nuevoSaldo).some(v => v > 0);
         const espejoRef = doc(db, 'deudores_envases', cliente.id);
         if(debeAlgo){
-          batch.set(espejoRef, { nombre: cliente.nombre||'', numero: cliente.numero||'', envaseSaldo: nuevoSaldo });
+          batch.set(espejoRef, { nombre: cliente.nombre||'', numero: cliente.numero||'', envaseSaldo: nuevoSaldo, envaseDebeDesde: nuevoDebeDesde });
         } else {
           batch.delete(espejoRef);
         }
@@ -2951,6 +3064,7 @@ async function confirmarEntrega(){
       const clienteRef = doc(db,'clientes_reparto', activeClienteId);
       const fechaHoy = todayStr();
       let saldoFinalEntrega = {};
+      let debeDesdeFinalEntrega = {};
       await runTransaction(db, async (tx)=>{
         const snap = await tx.get(clienteRef);
         const saldoActual = snap.exists() ? (snap.data().envaseSaldo||{}) : {};
@@ -2985,16 +3099,17 @@ async function confirmarEntrega(){
         }
         tx.update(clienteRef, { envaseSaldo: nuevoSaldo, envaseDebeDesde: nuevoDebeDesde, envaseHistorial: nuevoHistorial });
         saldoFinalEntrega = nuevoSaldo;
+        debeDesdeFinalEntrega = nuevoDebeDesde;
       });
 
-      // Sincroniza el espejo liviano de deudores (solo nombre + saldo, para que los choferes
-      // puedan encontrar a este cliente si le tienen que anotar algo fuera de su ruta)
+      // Sincroniza el espejo liviano de deudores (solo nombre + saldo + desde cuándo debe, para
+      // que los choferes puedan encontrar a este cliente si le tienen que anotar algo fuera de su ruta)
       const debeAlgoEntrega = Object.values(saldoFinalEntrega).some(v => v > 0);
       const espejoRefEntrega = doc(db, 'deudores_envases', activeClienteId);
       if(debeAlgoEntrega){
         const nombreParaEspejo = document.getElementById('sheetClientName').textContent || '';
         const clienteCache = (typeof CLIENTES !== 'undefined' ? CLIENTES.find(c=>c.id===activeClienteId) : null);
-        await setDoc(espejoRefEntrega, { nombre: nombreParaEspejo, numero: clienteCache?.numero || '', envaseSaldo: saldoFinalEntrega }).catch(()=>{});
+        await setDoc(espejoRefEntrega, { nombre: nombreParaEspejo, numero: clienteCache?.numero || '', envaseSaldo: saldoFinalEntrega, envaseDebeDesde: debeDesdeFinalEntrega }).catch(()=>{});
       } else {
         await deleteDoc(espejoRefEntrega).catch(()=>{});
       }
