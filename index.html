@@ -172,11 +172,13 @@
           <button class="btn btn-primary" onclick="switchTab('envases')">Ver y aprobar</button>
         </div>
       </div>
-      <div id="alertaDeudaViejaCard" class="card hidden" style="border:2px solid var(--amber); background:var(--amber-bg);">
-        <h2 style="margin:0; color:var(--amber);">📦 Clientes con deuda de envases hace más de una semana</h2>
-        <div class="sub" style="margin:4px 0 10px;">Los choferes también ven esta lista — si pasan cerca, les pueden preguntar si ya tienen los cajones para devolver.</div>
+      <details id="alertaDeudaViejaCard" class="card hidden" style="border:2px solid var(--amber); background:var(--amber-bg);">
+        <summary style="cursor:pointer; list-style:none;">
+          <h2 style="margin:0; color:var(--amber); display:inline;" id="alertaDeudaViejaTitulo">📦 Clientes con deuda de envases hace más de una semana</h2>
+        </summary>
+        <div class="sub" style="margin:8px 0 10px;">Los choferes también ven esta lista — si pasan cerca, les pueden preguntar si ya tienen los cajones para devolver.</div>
         <div id="alertaDeudaViejaLista"></div>
-      </div>
+      </details>
       <div class="card">
         <h2>Estado del día</h2>
         <div class="sub" id="dashDate">—</div>
@@ -1115,6 +1117,8 @@ function renderAlertaDeudaVieja(){
     return;
   }
   card.classList.remove('hidden');
+  const titulo = document.getElementById('alertaDeudaViejaTitulo');
+  if(titulo) titulo.textContent = `📦 ${conDeudaVieja.length} cliente${conDeudaVieja.length>1?'s':''} con deuda de envases hace más de una semana`;
   el.innerHTML = conDeudaVieja.map(({cliente, dias})=>{
     const saldo = cliente.envaseSaldo || {};
     const badges = TIPOS_ENVASE.filter(t=>saldo[t]>0).map(t=>`<span class="badge debe">${t}: ${formatCajones(t, saldo[t])}</span>`).join(' ');
