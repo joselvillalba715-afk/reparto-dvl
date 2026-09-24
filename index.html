@@ -172,6 +172,13 @@
           <button class="btn btn-primary" onclick="switchTab('envases')">Ver y aprobar</button>
         </div>
       </div>
+      <details id="alertaDevolucionesCard" class="card hidden" style="border:2px solid var(--green); background:var(--green-bg);">
+        <summary style="cursor:pointer; list-style:none;">
+          <h2 style="margin:0; color:var(--green); display:inline;" id="alertaDevolucionesTitulo">📥 Devoluciones de envases</h2>
+        </summary>
+        <div class="sub" style="margin:8px 0 10px;">Ya están aplicadas al saldo del cliente — esto es solo para que te enteres, sea en un cliente de la ruta o fuera de ella. Marcalas como vistas cuando quieras.</div>
+        <div id="alertaDevolucionesLista"></div>
+      </details>
       <details id="alertaDeudaViejaCard" class="card hidden" style="border:2px solid var(--amber); background:var(--amber-bg);">
         <summary style="cursor:pointer; list-style:none;">
           <h2 style="margin:0; color:var(--amber); display:inline;" id="alertaDeudaViejaTitulo">📦 Clientes con deuda de envases hace más de una semana</h2>
@@ -2116,6 +2123,50 @@ function iniciarMonitoreoSolicitudes(){
       renderSolicitudesEnvase();
     }
   });
+
+  let ultimaCantidadAvisos = null;
+  onSnapshot(collection(db,'avisos_devolucion'), (snap)=>{
+    const cantidad = snap.size;
+    const card = document.getElementById('alertaDevolucionesCard');
+    const titulo = document.getElementById('alertaDevolucionesTitulo');
+    const lista = document.getElementById('alertaDevolucionesLista');
+
+    if(card) card.classList.toggle('hidden', cantidad === 0);
+    if(titulo) titulo.textContent = `📥 ${cantidad} devolución${cantidad===1?'':'es'} de envases`;
+    if(lista){
+      const avisos = snap.docs.map(d=>({id:d.id, ...d.data()}));
+      lista.innerHTML = avisos.map(a=>{
+        const detalle = Object.entries(a.devoluciones||{}).map(([tipo,cant])=>`${tipo}: ${formatCajones(tipo,cant)}`).join(' · ');
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid rgba(0,0,0,.08); flex-wrap:wrap;">
+            <div>
+              <b>${a.nombreCliente}</b> devolvió: ${detalle}
+              <div class="sub" style="margin:2px 0 0;">${a.camion||'—'}${a.choferNombre?' — '+a.choferNombre:''} · ${a.fecha||''}</div>
+            </div>
+            <button class="btn btn-ghost" style="padding:5px 10px; font-size:12px;" onclick="marcarVistoAviso('${a.id}')">Visto</button>
+          </div>`;
+      }).join('') || `<div class="sub">Sin devoluciones registradas.</div>`;
+    }
+
+    if(ultimaCantidadAvisos !== null && cantidad > ultimaCantidadAvisos){
+      sonarAlerta();
+      if('Notification' in window && Notification.permission === 'granted'){
+        try {
+          new Notification('Devolución de envases', {
+            body: 'Un cliente devolvió cajones — ya está aplicado a su cuenta.',
+            tag: 'aviso-devolucion'
+          });
+        } catch(e){}
+      }
+      toast('📥 Nueva devolución de envases registrada');
+    }
+    ultimaCantidadAvisos = cantidad;
+  });
+}
+
+async function marcarVistoAviso(avisoId){
+  const { db, doc, deleteDoc } = window.__fb;
+  await deleteDoc(doc(db,'avisos_devolucion', avisoId)).catch(()=>{});
 }
 
 async function renderSolicitudesEnvase(){
@@ -3069,6 +3120,7 @@ async function confirmarEntrega(){
       const fechaHoy = todayStr();
       let saldoFinalEntrega = {};
       let debeDesdeFinalEntrega = {};
+      let movimientosFinalEntrega = {};
       await runTransaction(db, async (tx)=>{
         const snap = await tx.get(clienteRef);
         const saldoActual = snap.exists() ? (snap.data().envaseSaldo||{}) : {};
@@ -3104,18 +3156,35 @@ async function confirmarEntrega(){
         tx.update(clienteRef, { envaseSaldo: nuevoSaldo, envaseDebeDesde: nuevoDebeDesde, envaseHistorial: nuevoHistorial });
         saldoFinalEntrega = nuevoSaldo;
         debeDesdeFinalEntrega = nuevoDebeDesde;
+        movimientosFinalEntrega = movimientosEntrega;
       });
 
       // Sincroniza el espejo liviano de deudores (solo nombre + saldo + desde cuándo debe, para
       // que los choferes puedan encontrar a este cliente si le tienen que anotar algo fuera de su ruta)
       const debeAlgoEntrega = Object.values(saldoFinalEntrega).some(v => v > 0);
       const espejoRefEntrega = doc(db, 'deudores_envases', activeClienteId);
+      const nombreParaEspejo = document.getElementById('sheetClientName').textContent || '';
       if(debeAlgoEntrega){
-        const nombreParaEspejo = document.getElementById('sheetClientName').textContent || '';
         const clienteCache = (typeof CLIENTES !== 'undefined' ? CLIENTES.find(c=>c.id===activeClienteId) : null);
         await setDoc(espejoRefEntrega, { nombre: nombreParaEspejo, numero: clienteCache?.numero || '', envaseSaldo: saldoFinalEntrega, envaseDebeDesde: debeDesdeFinalEntrega }).catch(()=>{});
       } else {
         await deleteDoc(espejoRefEntrega).catch(()=>{});
+      }
+
+      // Avisa al admin si en esta entrega el cliente devolvió algún cajón (de su cuenta corriente
+      // o del préstamo de hoy) — no necesita aprobación, ya está aplicado, es solo para que se entere.
+      const devolucionesParaAvisar = {};
+      Object.entries(movimientosFinalEntrega).forEach(([tipo, m])=>{
+        if(m.devolvieron > 0) devolucionesParaAvisar[tipo] = m.devolvieron;
+      });
+      if(Object.keys(devolucionesParaAvisar).length){
+        const { collection, addDoc } = window.__fb;
+        await addDoc(collection(db,'avisos_devolucion'), {
+          clienteId: activeClienteId, nombreCliente: nombreParaEspejo,
+          devoluciones: devolucionesParaAvisar,
+          camion: currentCamion || null, choferNombre: activeChoferNombre || currentChoferNombre || null,
+          fecha: todayStr(), creadoEn: new Date().toISOString()
+        }).catch(()=>{});
       }
     }
     btn.textContent = '✓ Guardado';
@@ -3133,7 +3202,7 @@ async function confirmarEntrega(){
 Object.assign(window, {
   doLogin, logout, switchTab, elegirViaje, mostrarSelectorViajeManual,
   abrirCuentaCorrienteChofer, cerrarCuentaCorrienteChofer, renderBusquedaDeudorChofer, elegirDeudorChofer, volverABuscarDeudor, selectDriverSolicitudMov, enviarSolicitudEnvaseChofer,
-  aprobarSolicitudEnvase, rechazarSolicitudEnvase,
+  aprobarSolicitudEnvase, rechazarSolicitudEnvase, marcarVistoAviso,
   importClientes, eliminarCliente, borrarTodosClientes, renderRutas, renderBusquedaRutas, quitarDeRuta, guardarRutaDelDia, onCambioCamionGlobal,
   agregarClienteSuelto, openEditarClienteSheet, closeEditarClienteSheet, guardarEditarCliente,
   openAgregarClienteMontoSheet, closeAgregarClienteMontoSheet, confirmarAgregarClienteMonto,
