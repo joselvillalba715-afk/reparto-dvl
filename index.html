@@ -150,7 +150,10 @@
 <div id="adminView" class="hidden">
   <header class="topbar">
     <div class="title"><span class="mark">DVL</span> Administración</div>
-    <button onclick="logout()">Salir</button>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <a href="caja.html" id="linkCaja" class="hidden" style="background:transparent; border:1px solid #55584f; color:#fff; padding:7px 12px; border-radius:8px; font-size:13px; text-decoration:none;">Caja diaria</a>
+      <button onclick="logout()">Salir</button>
+    </div>
   </header>
   <main>
     <div class="tabs">
@@ -877,6 +880,7 @@ async function routeAfterLogin(user){
   await loadPrecioEnvase();
   if(perfil.role === 'admin'){
     currentRole = 'admin';
+    document.getElementById('linkCaja').classList.toggle('hidden', perfil.caja !== true);
     document.getElementById('adminView').classList.remove('hidden');
     document.getElementById('rutaFecha').value = todayStr();
     await loadClientes();
