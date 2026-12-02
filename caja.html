@@ -91,7 +91,15 @@ details.cli table{font-size:13px;min-width:520px}
 .prov.h{font-size:11px;color:var(--soft);font-weight:700;text-transform:uppercase}
 .prov input[data-k=monto]{text-align:right}
 .pgrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,2fr) 150px 215px auto;gap:8px;align-items:center;margin-bottom:10px}
-.ptot{display:grid;gap:8px;align-content:start}.ptot b.big{font-size:26px;line-height:1.1}.ptot small{color:var(--soft);font-size:13px}
+.ptot{display:grid;gap:2px;align-content:start}
+.pres{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:12px;align-items:end}
+details.bild{margin-top:10px;border-top:1px dashed var(--line);padding-top:6px}details.bild summary{cursor:pointer;font-weight:600;font-size:13.5px;color:var(--soft);padding:6px 0}
+.bilw{max-width:560px}
+.socio-cta{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:8px 0 14px}
+.socio-cta div{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px}
+.socio-cta b{display:block;font-size:22px;white-space:nowrap}.socio-cta small{color:var(--soft);font-size:13px}
+.socio-cta .fav{color:var(--green);font-weight:700;font-size:13.5px}
+.balance{font-size:17px;font-weight:700;padding:12px 14px;border-radius:12px;background:var(--green-bg);color:var(--green);margin-bottom:6px}.ptot b.big{font-size:26px;line-height:1.1}.ptot small{color:var(--soft);font-size:13px}
 .sue{display:grid;grid-template-columns:minmax(0,1.4fr) 160px 215px 140px auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .soc{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.6fr) 215px 140px auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .sue.h,.soc.h{font-size:11px;color:var(--soft);font-weight:700;text-transform:uppercase}
@@ -116,7 +124,7 @@ textarea{min-height:120px}
 @media(max-width:600px){
  .chead{grid-template-columns:minmax(0,1fr) auto}.chead .chofer{grid-column:1/-1;grid-row:2}
  .gast{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.gast.h{display:none}.gast .concepto{grid-column:1/-1}
- .pgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pgrid [data-k=proveedor],.pgrid [data-k=detalle]{grid-column:1/-1}.pgrid .del{grid-column:1/-1;justify-self:end;min-height:32px}
+ .pgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pgrid [data-k=proveedor],.pgrid [data-k=detalle]{grid-column:1/-1}.pgrid .del{grid-column:1/-1;justify-self:end;min-height:32px}.pres{grid-template-columns:minmax(0,1fr)}
  .sue,.soc{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:10px 0}.sue.h,.soc.h{display:none}.sue [data-k=empleado],.soc [data-k=socio],.soc [data-k=nota]{grid-column:1/-1}
  .ajr{grid-template-columns:minmax(0,1fr) 110px 44px}.ajr input[data-k$=concepto]{grid-column:1/-1;grid-row:2}
  .res .verdict{margin-inline-start:0;width:100%}
@@ -236,10 +244,14 @@ textarea{min-height:120px}
     <div id="lsueldos"></div>
     <datalist id="empList"></datalist>
     <div class="bar" style="margin-top:26px"><h2 class="grow">Retiros de los socios</h2><button class="pri add" data-add="socios">+ Agregar retiro</button></div>
-    <div class="soc h"><span>Socio</span><span>Detalle</span><span>Forma</span><span style="text-align:right">Monto</span><span></span></div>
+    <div class="soc h"><span>Socio</span><span>Observación</span><span>Forma</span><span style="text-align:right">Monto</span><span></span></div>
     <div id="lsocios"></div>
     <datalist id="socList"></datalist>
     <table class="sum" id="sueTot" style="margin-top:16px;max-width:560px"></table>
+    <h2 style="margin-top:28px">Cuenta de retiros entre socios</h2>
+    <p class="note" id="socNota"></p>
+    <div class="balance" id="socBal"></div>
+    <div class="socio-cta" id="socCta"></div>
   </section>
 
   <section data-tab="historial">
@@ -258,6 +270,8 @@ textarea{min-height:120px}
       <label class="f"><span>Proveedores habituales (uno por línea, para elegirlos rápido)</span><textarea id="cfgProv"></textarea></label>
       <label class="f"><span>Empleados (uno por línea)</span><textarea id="cfgEmp"></textarea></label>
       <label class="f"><span>Socios (uno por línea)</span><textarea id="cfgSoc"></textarea></label>
+      <label class="f"><span>Retiros anteriores de cada socio, para arrancar la cuenta (uno por línea: Nombre = monto)</span><textarea id="cfgSocPrev" placeholder="José Luis = 0"></textarea></label>
+      <label class="f"><span>Contar retiros de socios desde (fecha)</span><input type="date" id="cfgSocDesde" style="text-align:left"></label>
     </div>
     <div class="bar" style="margin-top:14px"><button class="pri" id="cfgSave">Guardar ajustes</button><span id="cfgOk" class="note"></span></div>
     <p class="note">En los importes podés sumar directo: <b>15000+23500+8000</b>. Acepta 15.000 o 1500,50.</p>
@@ -327,7 +341,7 @@ function num(raw){
 const isExpr=r=>/\d[+-]/.test(String(r||''));
 const billetes=b=>Object.entries(b||{}).reduce((s,[d,q])=>s+Number(d)*(parseInt(q)||0),0);
 
-const DEF={camiones:[],puntos:['Depósito'],dens:[20000,10000,2000,1000,500,200,100],tol:0,cambio:0,proveedores:[],empleados:[],socios:[]};
+const DEF={camiones:[],puntos:['Depósito'],dens:[20000,10000,2000,1000,500,200,100],tol:0,cambio:0,proveedores:[],empleados:[],socios:[],socPrev:{},socDesde:''};
 let cfg=clone(DEF), fecha=todayStr(), head={}, headExists=false, dias=[], unsubs=[], loadTimer=0, camionesApp=[];
 let ENT=[];                 // entregas del día (Control de Repartos)
 const R={};                 // rendiciones de viajes guardadas en la caja
@@ -465,14 +479,16 @@ function paint(){
   L.proveedores.forEach(({id,d})=>{const el=document.querySelector(`[data-col=proveedores][data-id="${CSS.escape(id)}"]`);if(!el||!esEf(d))return;
     el.querySelectorAll('[data-sub]').forEach(td=>{td.textContent=fmt(Number(td.dataset.sub)*(parseInt(getK(d,'b.'+td.dataset.sub))||0))});
     el.querySelectorAll('[data-show]').forEach(em=>{const r=getK(d,'f.'+em.dataset.show);em.textContent=isExpr(r)?'= '+fmt(num(r)):''});
-    const m=provMonto(d);el.querySelector('[data-r=pm]').textContent=fmt(m);el.querySelector('[data-r=pl]').textContent=m?'Son pesos '+letras(m):''});
+    const m=provMonto(d);el.querySelector('[data-r=pm]').textContent=fmt(m);el.querySelector('[data-r=pl]').textContent=m?'Son pesos '+letras(m):'';
+    const det=Object.keys(d.b||{}).map(Number).filter(n=>parseInt(d.b[n])>0).sort((a,b)=>b-a).map(n=>`${parseInt(d.b[n])} × ${fmt(n)}`);if(num(d.f?.monedas))det.push('monedas '+fmt(num(d.f.monedas)));
+    el.querySelector('[data-r=bsum]').textContent=det.length?'Detalle de billetes: '+det.join(' · '):'Cargar detalle de billetes'});
   $('#gastosTot').innerHTML=row('Gastos caja general',c.gGen)+row('Depósitos al banco',c.gRet)+row('Gastos caja chica',c.gChica)+row('Total',c.gGen+c.gRet+c.gChica,'tot');
   $$('#conteoBil [data-csub]').forEach(td=>{const n=td.dataset.csub;td.textContent=fmt(Number(n)*(100*(parseInt(getK(head,'fajos.'+n))||0)+(parseInt(getK(head,'conteo.'+n))||0)))});
   const sC=Math.abs(c.difConteo)<=c.tol?'':'bad';
   $('#conteoRes').innerHTML=`<div><small>En fajos</small><b>${fmt(c.enFajos)}</b></div><div><small>Sueltos</small><b>${fmt(c.sueltos)}</b></div><div><small>Contado</small><b>${fmt(c.conteo)}</b></div><div><small>Esperado</small><b>${fmt(c.esperado)}</b></div>`+
     (c.hayConteo?`<span class="verdict ${sC}">${esc(verdict(c.difConteo,sC?'bad':'ok'))}</span>`:'');
   $('#cntR').textContent=L.viajes.length?`(${L.viajes.length})`:'';$('#cntD').textContent=L.deposito.length?`(${L.deposito.length})`:'';$('#cntG').textContent=L.gastos.length?`(${L.gastos.length})`:'';$('#cntP').textContent=L.proveedores.length?`(${L.proveedores.length})`:'';const ns=L.sueldos.length+L.socios.length;$('#cntS').textContent=ns?`(${ns})`:'';
-  autoInicio();
+  autoInicio();paintSocios();
   const e=$('#estado');
   if(head.cerrado){e.className='pill';e.textContent='Caja cerrada'}else{e.className='pill warn';e.textContent='Caja abierta'}
   $('#btnCerrar').textContent=head.cerrado?'Reabrir caja':'Cerrar caja del día';
@@ -535,15 +551,16 @@ function card(col,{id,d,g},i){
   if(col==='proveedores'){const ef=esEf(d);return `<div class="card" data-col="proveedores" data-id="${esc(id)}"><div class="pgrid"><input data-k="proveedor" list="provList" placeholder="Proveedor" autocomplete="off" aria-label="Proveedor">
     <input data-k="detalle" placeholder="Qué trajo (ej: 50 bultos Coca 2,25 L)" autocomplete="off" aria-label="Qué trajo"><input data-k="comprobante" placeholder="N° factura / remito" autocomplete="off" aria-label="Factura o remito">
     ${formaSel(d,`<option value="cheque" ${d.forma==='cheque'?'selected':''}>Cheque</option><option value="otro" ${d.forma==='otro'?'selected':''}>Otro</option>`)}<button class="del" data-del aria-label="Quitar pago">✕</button></div>
-    ${ef?`<div class="cbody"><div>${bilTable(d)}</div><div class="ptot"><small>Total entregado en efectivo</small><b class="big" data-r="pm"></b><small data-r="pl"></small>
+    ${ef?`<div class="pres"><div class="ptot"><small>Total entregado en efectivo</small><b class="big" data-r="pm"></b><small data-r="pl"></small></div>
       <label class="f"><span>Entregado por</span><input data-k="entrego" placeholder="Quién paga" autocomplete="off" style="text-align:left"></label>
-      <button class="pri" data-print="${esc(id)}">Imprimir comprobante para el proveedor</button></div></div>`
+      <button class="pri" data-print="${esc(id)}">Imprimir comprobante</button></div>
+      <details class="bild" ${provMonto(d)?'':'open'}><summary data-r="bsum">Detalle de billetes</summary><div class="bilw">${bilTable(d)}</div></details>`
     :`<div class="grid2"><label class="f"><span>Monto</span><input data-k="monto" inputmode="decimal" placeholder="0" autocomplete="off"></label><label class="f"><span>N° de operación / cheque</span><input data-k="operacion" autocomplete="off" style="text-align:left"></label></div>`}</div>`}
   if(col==='sueldos')return `<div class="sue" data-col="sueldos" data-id="${esc(id)}"><input data-k="empleado" list="empList" placeholder="Empleado" autocomplete="off" aria-label="Empleado">
     <select data-k="concepto" aria-label="Concepto">${['Sueldo','Quincena','Semana','Adelanto','Aguinaldo','Vacaciones','Otro'].map(o=>`<option ${o===(d.concepto||'Sueldo')?'selected':''}>${o}</option>`).join('')}</select>
     ${formaSel(d)}<input data-k="monto" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Monto"><button class="del" data-del aria-label="Quitar">✕</button></div>`;
   if(col==='socios')return `<div class="soc" data-col="socios" data-id="${esc(id)}"><input data-k="socio" list="socList" placeholder="Socio" autocomplete="off" aria-label="Socio">
-    <input data-k="nota" placeholder="Detalle (opcional)" autocomplete="off" aria-label="Detalle">${formaSel(d)}<input data-k="monto" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Monto"><button class="del" data-del aria-label="Quitar">✕</button></div>`;
+    <input data-k="nota" placeholder="Observación (ej: para pagar la tarjeta)" autocomplete="off" aria-label="Observación">${formaSel(d)}<input data-k="monto" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Monto"><button class="del" data-del aria-label="Quitar">✕</button></div>`;
   const orig=[['general','Caja general'],...cfg.puntos.map(p=>['chica:'+p,'Caja chica · '+p])];if(d.origen&&!orig.some(o=>o[0]===d.origen))orig.push([d.origen,d.origen.replace('chica:','Caja chica · ')]);
   return `<div class="gast" data-col="gastos" data-id="${esc(id)}"><select data-k="tipo" aria-label="Tipo"><option value="gasto" ${d.tipo!=='retiro'?'selected':''}>Gasto</option><option value="retiro" ${d.tipo==='retiro'?'selected':''}>Depósito al banco</option></select>
     <select data-k="origen" aria-label="Sale de">${orig.map(([v,l])=>`<option value="${esc(v)}" ${v===d.origen?'selected':''}>${esc(l)}</option>`).join('')}</select>
@@ -571,7 +588,7 @@ function onEdit(e){
   if(el.dataset.hk){if(head.cerrado)return;setK(head,el.dataset.hk,el.value);saveHead();paint();return}
   if(!el.dataset.k)return;const c=el.closest('[data-col]');if(!c)return;const col=c.dataset.col,id=c.dataset.id;
   const it=L[col].find(x=>x.id===id);if(!it||head.cerrado)return;
-  setK(it.d,el.dataset.k,el.value);ensureHead();const p=`${dayPath()}/${col}/${id}`,obj=it.d;queueSave(p,()=>clone(obj));
+  setK(it.d,el.dataset.k,el.value);ensureHead();const p=`${dayPath()}/${col}/${id}`,obj=it.d;queueSave(p,()=>clone(obj));if(col==='socios')guardarSocDia();
   if(e.type==='change'&&el.tagName==='SELECT'&&((col==='viajes'&&el.dataset.k==='camion')||(col==='proveedores'&&el.dataset.k==='forma')))renderList(col);
   paint();
 }
@@ -590,7 +607,7 @@ document.addEventListener('click',async e=>{
     const last=$('#l'+col).lastElementChild;last?.querySelector(ROWS[col]?'[data-k='+ROWS[col]+']':'[data-k="f.'+(col==='viajes'?'total':'fact')+'"]')?.focus();return}
   if(t.hasAttribute('data-del')){const c=t.closest('[data-col]');const col=c.dataset.col,id=c.dataset.id;
     if(t.dataset.sure!=='1'){t.dataset.sure='1';t.textContent='¿Seguro?';setTimeout(()=>{if(t.isConnected){t.dataset.sure='';t.textContent=ROWS[col]?'✕':'Quitar'}},3000);return}
-    L[col]=L[col].filter(x=>x.id!==id);if(col==='viajes')delete R[id];renderList(col);paint();const p=`${dayPath()}/${col}/${id}`;
+    L[col]=L[col].filter(x=>x.id!==id);if(col==='viajes')delete R[id];if(col==='socios')guardarSocDia();renderList(col);paint();const p=`${dayPath()}/${col}/${id}`;
     try{if(Q2[p])clearTimeout(Q2[p].timer);pending.delete(p);await db.doc(p).delete()}catch(er){showMsg(errMsg(er))}return}
 });
 $('#btnCerrar').onclick=()=>{const c=calc();
@@ -608,11 +625,29 @@ $('#btnCopiar').onclick=async()=>{const c=calc();const L2=[`*Caja ${fechaLarga(f
   c.P.filter(p=>provMonto(p)).forEach(p=>L2.push(`Proveedor ${p.proveedor||'—'}${p.detalle?' ('+p.detalle+')':''}: ${fmt(provMonto(p))} · ${({efectivo:'efectivo',transferencia:'transferencia',cheque:'cheque',otro:'otro'})[p.forma||'efectivo']}`));
   c.SU.filter(x=>num(x.monto)).forEach(x=>L2.push(`${x.concepto||'Sueldo'} ${x.empleado||'—'}: ${fmt(num(x.monto))} · ${esEf(x)?'efectivo':'transferencia'}`));
   c.SO.filter(x=>num(x.monto)).forEach(x=>L2.push(`Retiro ${x.socio||'socio'}${x.nota?' ('+x.nota+')':''}: ${fmt(num(x.monto))} · ${esEf(x)?'efectivo':'transferencia'}`));
+  {const b=$('#socBal').textContent;if(c.SO.length&&b)L2.push(`Socios: ${b}`)}
   if(c.cambD)L2.push(`Cambio entregado al depósito: ${fmt(c.cambD)}`);
   L2.push(`Gastos caja general: ${fmt(c.gGen)}`,`Depósitos al banco: ${fmt(c.gRet)}`,`*Efectivo esperado: ${fmt(c.esperado)}*`);
   if(c.hayConteo)L2.push(`Contado: ${fmt(c.conteo)} (fajos ${fmt(c.enFajos)} + sueltos ${fmt(c.sueltos)}) → ${verdict(c.difConteo,Math.abs(c.difConteo)<=c.tol?'ok':'bad')}`);
   try{await navigator.clipboard.writeText(L2.join('\n'));$('#copiado').textContent='Copiado, listo para pegar en WhatsApp.'}catch{$('#copiado').textContent='El navegador no permitió copiar.'}
   setTimeout(()=>$('#copiado').textContent='',4000)};
+
+/* ---------- cuenta de retiros entre socios ---------- */
+function socDia(){const t={};L.socios.forEach(({d})=>{const m=num(d.monto);if(!m)return;const k=(d.socio||'').trim()||'Sin nombre';t[k]=(t[k]||0)+m});return t}
+function guardarSocDia(){const t=socDia();if(JSON.stringify(t)===JSON.stringify(head.socios||{}))return;head.socios=t;saveHead()}
+function paintSocios(){
+  const desde=cfg.socDesde||'';const tot={};const add=(k,v)=>{tot[k]=(tot[k]||0)+v};
+  cfg.socios.forEach(k=>add(k,0));Object.entries(cfg.socPrev||{}).forEach(([k,v])=>add(k,num(v)));
+  dias.forEach(d=>{if(d.fecha===fecha||(desde&&d.fecha<desde))return;Object.entries(d.socios||{}).forEach(([k,v])=>add(k,num(v)))});
+  if(!desde||fecha>=desde)Object.entries(socDia()).forEach(([k,v])=>add(k,v));
+  const arr=Object.entries(tot).sort((a,b)=>b[1]-a[1]);
+  $('#socNota').textContent=`Suma todos los retiros cargados${desde?' desde el '+fechaLarga(desde):''}${Object.keys(cfg.socPrev||{}).length?', más los retiros anteriores de Ajustes':''}, en efectivo y por transferencia. Se calcula como si cada socio pudiera retirar lo mismo.`;
+  if(arr.length<2){$('#socBal').textContent='Cargá los socios en Ajustes para ver la cuenta.';$('#socCta').innerHTML='';return}
+  const max=arr[0][1];
+  const faltan=arr.filter(([,v])=>max-v>0.5);
+  $('#socBal').textContent=!faltan.length?'Están parejos: todos retiraron lo mismo.':faltan.map(([k,v])=>`${k} tiene ${fmt(max-v)} a favor`).join(' · ')+` (para quedar parejo con ${arr[0][0]}).`;
+  $('#socCta').innerHTML=arr.map(([k,v])=>`<div><small>${esc(k)} retiró en total</small><b>${fmt(v)}</b>${max-v>0.5?`<span class="fav">A favor: ${fmt(max-v)}</span>`:'<small>Es el que más retiró</small>'}</div>`).join('');
+}
 
 /* ---------- comprobante de pago a proveedor ---------- */
 function letras(n){
@@ -654,9 +689,9 @@ function renderHist(){
 $('#histTable').addEventListener('click',e=>{const tr=e.target.closest('tr[data-f]');if(tr){setFecha(tr.dataset.f);$('#tabs [data-t=resumen]').click()}});
 
 /* ---------- ajustes ---------- */
-function fillCfg(){$('#cfgEmp').value=cfg.empleados.join('\n');$('#cfgSoc').value=cfg.socios.join('\n');$('#cfgCambio').value=cfg.cambio||'';$('#cfgProv').value=cfg.proveedores.join('\n');$('#cfgCam').value=cfg.camiones.join('\n');$('#cfgPun').value=cfg.puntos.join('\n');$('#cfgDen').value=cfg.dens.join(', ');$('#cfgTol').value=cfg.tol}
+function fillCfg(){$('#cfgSocPrev').value=Object.entries(cfg.socPrev||{}).map(([k,v])=>`${k} = ${v}`).join('\n');$('#cfgSocDesde').value=cfg.socDesde||'';$('#cfgEmp').value=cfg.empleados.join('\n');$('#cfgSoc').value=cfg.socios.join('\n');$('#cfgCambio').value=cfg.cambio||'';$('#cfgProv').value=cfg.proveedores.join('\n');$('#cfgCam').value=cfg.camiones.join('\n');$('#cfgPun').value=cfg.puntos.join('\n');$('#cfgDen').value=cfg.dens.join(', ');$('#cfgTol').value=cfg.tol}
 $('#cfgSave').onclick=async()=>{const lines=s=>s.split('\n').map(x=>x.trim()).filter(Boolean);
-  const n={camiones:lines($('#cfgCam').value),puntos:lines($('#cfgPun').value),dens:$('#cfgDen').value.split(/[,;\s]+/).map(x=>parseInt(String(x).replace(/\./g,''))).filter(x=>x>0).sort((a,b)=>b-a),tol:num($('#cfgTol').value),cambio:num($('#cfgCambio').value),proveedores:lines($('#cfgProv').value),empleados:lines($('#cfgEmp').value),socios:lines($('#cfgSoc').value)};
+  const n={camiones:lines($('#cfgCam').value),puntos:lines($('#cfgPun').value),dens:$('#cfgDen').value.split(/[,;\s]+/).map(x=>parseInt(String(x).replace(/\./g,''))).filter(x=>x>0).sort((a,b)=>b-a),tol:num($('#cfgTol').value),cambio:num($('#cfgCambio').value),proveedores:lines($('#cfgProv').value),empleados:lines($('#cfgEmp').value),socios:lines($('#cfgSoc').value),socDesde:$('#cfgSocDesde').value||'',socPrev:Object.fromEntries(lines($('#cfgSocPrev').value).map(l=>{const i=l.lastIndexOf('=');return i<0?null:[l.slice(0,i).trim(),num(l.slice(i+1))]}).filter(x=>x&&x[0]))};
   if(!n.puntos.length)n.puntos=DEF.puntos;if(!n.dens.length)n.dens=DEF.dens;
   try{await db.doc(DOC_CFG).set(n);$('#cfgOk').textContent='Guardado.';setTimeout(()=>$('#cfgOk').textContent='',3000)}catch(e){showMsg(errMsg(e))}};
 
@@ -688,9 +723,9 @@ async function start(){
   if(started)return;started=true;
   $('#fecha').value=fecha;fillCfg();renderHist();
   onSnapshot(collection(fs,'usuarios'),s=>{camionesApp=[...new Set(s.docs.map(d=>d.data().camion).filter(Boolean))].sort()},()=>{});
-  db.doc(DOC_CFG).onSnapshot(s=>{const before=JSON.stringify(cfg);if(s.exists){const d=s.data();cfg={camiones:d.camiones?[...d.camiones]:[],puntos:d.puntos?.length?[...d.puntos]:DEF.puntos,dens:d.dens?.length?[...d.dens]:DEF.dens,tol:d.tol??0,cambio:d.cambio??0,proveedores:d.proveedores?[...d.proveedores]:[],empleados:d.empleados?[...d.empleados]:[],socios:d.socios?[...d.socios]:[]}}
+  db.doc(DOC_CFG).onSnapshot(s=>{const before=JSON.stringify(cfg);if(s.exists){const d=s.data();cfg={camiones:d.camiones?[...d.camiones]:[],puntos:d.puntos?.length?[...d.puntos]:DEF.puntos,dens:d.dens?.length?[...d.dens]:DEF.dens,tol:d.tol??0,cambio:d.cambio??0,proveedores:d.proveedores?[...d.proveedores]:[],empleados:d.empleados?[...d.empleados]:[],socios:d.socios?[...d.socios]:[],socPrev:d.socPrev||{},socDesde:d.socDesde||''}}
     else cfg=clone(DEF);if(JSON.stringify(cfg)===before)return;fillCfg();['viajes',...COLS].forEach(renderList);renderConteo();fillHead(true);paint()},()=>{});
-  db.collection(COL_DIAS).orderBy('fecha','desc').limit(400).onSnapshot(s=>{dias=s.docs.map(d=>({...d.data(),fecha:d.data().fecha||d.id}));if(!s.metadata.fromCache)diasLoaded=true;renderHist();paint()},()=>{});
+  db.collection(COL_DIAS).orderBy('fecha','desc').limit(1000).onSnapshot(s=>{dias=s.docs.map(d=>({...d.data(),fecha:d.data().fecha||d.id}));if(!s.metadata.fromCache)diasLoaded=true;renderHist();paint()},()=>{});
   subDay();
 }
 
