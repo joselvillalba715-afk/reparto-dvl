@@ -92,6 +92,18 @@ details.cli table{font-size:13px;min-width:520px}
 .prov input[data-k=monto]{text-align:right}
 .pgrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,2fr) 150px 215px auto;gap:8px;align-items:center;margin-bottom:10px}
 .ptot{display:grid;gap:2px;align-content:start}
+.vsum{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;cursor:pointer;list-style:none}
+.vsum::-webkit-details-marker{display:none}
+.vsum::before{content:'▸';font-size:14px;color:var(--soft);transition:transform .15s}
+details.vdet[open]>.vsum::before{transform:rotate(90deg)}
+details.vdet[open]>.vsum{margin-bottom:12px;padding-bottom:10px;border-bottom:1px dashed var(--line)}
+.vt{display:flex;flex-direction:column;margin-inline-end:auto}.vt b{font-size:16.5px}
+.vnum{display:flex;gap:16px}.vnum span{display:flex;flex-direction:column;text-align:right}.vnum small{font-size:12px;color:var(--soft)}.vnum b{font-size:16px;white-space:nowrap}
+.vsum .pill{font-size:13.5px;padding:4px 12px}
+.bil2 td,.bil2 th{padding:6px 8px;font-size:14px}.bil2 td:first-child{white-space:nowrap}
+@media(max-width:600px){.bil2 td,.bil2 th{padding:5px 4px}.bil2 .fj{white-space:normal}.bil2 th:nth-child(2),.bil2 td:nth-child(2),.bil2 th:nth-child(3),.bil2 td:nth-child(3),.bil2 th:nth-child(4),.bil2 td:nth-child(4){display:none}}.bil2 td.n b{font-size:15px}.bil2 tr.tot td{font-weight:800;border-top:2px solid var(--ink);border-bottom:0}
+.bil2 .fj{display:block;font-size:12px;color:var(--soft);font-weight:400}.bil2 .neg{color:var(--red)}
+.disp{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:14px}.disp b{white-space:nowrap}
 .pres{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:12px;align-items:end}
 details.bild{margin-top:10px;border-top:1px dashed var(--line);padding-top:6px}details.bild summary{cursor:pointer;font-weight:600;font-size:13.5px;color:var(--soft);padding:6px 0}
 .bilw{max-width:560px}
@@ -128,6 +140,7 @@ textarea{min-height:120px}
  .sue,.soc{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:10px 0}.sue.h,.soc.h{display:none}.sue [data-k=empleado],.soc [data-k=socio],.soc [data-k=nota]{grid-column:1/-1}
  .ajr{grid-template-columns:minmax(0,1fr) 110px 44px}.ajr input[data-k$=concepto]{grid-column:1/-1;grid-row:2}
  .res .verdict{margin-inline-start:0;width:100%}
+ .vt{width:calc(100% - 24px)}.vnum{margin-inline-start:22px}
  #conteoBil td,#conteoBil th{padding:3px 2px;font-size:13.5px}#conteoBil input{padding:5px 6px}
 }
 </style>
@@ -209,10 +222,13 @@ textarea{min-height:120px}
         <p class="note" id="cierreNote"></p>
       </div>
     </div>
+    <h2 style="margin-top:22px">Billetes en caja</h2>
+    <p class="note" id="bilNota" style="max-width:900px"></p>
+    <div class="scroll card" style="max-width:900px"><table class="bil2" id="bilCaja"></table></div>
   </section>
 
   <section data-tab="repartos">
-    <div class="bar"><h2 class="grow">Rendición de repartos</h2><button class="add" data-add="viajes">+ Viaje manual</button></div>
+    <div class="bar"><h2 class="grow">Rendición de repartos</h2><button class="ghost" data-vall="1">Abrir todos</button><button class="ghost" data-vall="0">Cerrar todos</button><button class="add" data-add="viajes">+ Viaje manual</button></div>
     <p class="note">Los viajes que armaste en Control de Repartos aparecen solos, con sus clientes y lo que cobró el chofer. Acá solo contás el efectivo que trae cada camión. Usá “Viaje manual” para un reparto que no se cargó en la app.</p>
     <div id="lviajes"></div>
   </section>
@@ -233,6 +249,7 @@ textarea{min-height:120px}
   <section data-tab="proveedores">
     <div class="bar"><h2 class="grow">Pago a proveedores</h2><button class="pri add" data-add="proveedores">+ Agregar pago</button></div>
     <p class="note">En efectivo, cargá los billetes que le entregás: el total sale de la caja y podés imprimir el comprobante con el detalle para que lo firme el proveedor. Las transferencias bancarias y los cheques quedan anotados pero no cambian el efectivo.</p>
+    <div class="disp" id="provDisp"></div>
     <div id="lproveedores"></div>
     <datalist id="provList"></datalist>
     <table class="sum" id="provTot" style="margin-top:16px;max-width:520px"></table>
@@ -351,7 +368,7 @@ const esEf=d=>(d.forma||'efectivo')==='efectivo';
 const provMonto=d=>{if(!esEf(d))return num(d.monto);const b=billetes(d.b)+num(d.f?.monedas);return b||num(d.monto)};
 let headLoaded=false,diasLoaded=false;
 const pending=new Set(), Q2={};
-let started=false;
+let started=false;const nuevos=new Set();
 
 function showMsg(t){const m=$('#msg');m.textContent=t;m.hidden=!t}
 function errMsg(e){const c=e&&e.code;
@@ -405,7 +422,7 @@ function buildViajes(){
     let d=old[id]?.d;if(!d||(!pending.has(`${dayPath()}/viajes/${id}`)&&R[id]))d=R[id]?clone(R[id]):(d||{sync:g.key,camion:g.camion,viaje:g.viaje,b:{},f:{},aj:[],orden:i});
     out.push({id,d,g})});
   const extra=Object.keys(R).filter(id=>!seen.has(id));
-  L.viajes.forEach(x=>{if(!x.g&&!seen.has(x.id)&&!R[x.id]&&pending.has(`${dayPath()}/viajes/${x.id}`))extra.push(x.id)});
+  L.viajes.forEach(x=>{if(R[x.id])nuevos.delete(x.id);if(!x.g&&!seen.has(x.id)&&!R[x.id]&&(nuevos.has(x.id)||pending.has(`${dayPath()}/viajes/${x.id}`)))extra.push(x.id)});
   [...new Set(extra)].map(id=>{const p=`${dayPath()}/viajes/${id}`;const d=(pending.has(p)&&old[id])?old[id].d:clone(R[id]||old[id]?.d);return{id,d,g:null}})
     .sort((a,b)=>(a.d.orden||0)-(b.d.orden||0)).forEach(x=>out.push(x));
   return out;
@@ -457,6 +474,7 @@ function paint(){
     el.classList.toggle('bad',x.st==='bad');el.classList.toggle('ok',x.st==='ok');
     el.querySelector('[data-r=esp]').textContent=fmt(x.esp);el.querySelector('[data-r=ef]').textContent=fmt(x.ef);
     const v=el.querySelector('[data-r=v]');v.textContent=verdict(x.diff,x.st);v.className='verdict '+(x.st==='ok'?'':x.st);
+    const se=el.querySelector('[data-r=sesp]');if(se){se.textContent=fmt(x.esp);el.querySelector('[data-r=sef]').textContent=fmt(x.ef);const sv=el.querySelector('[data-r=sv]');sv.textContent=verdict(x.diff,x.st);sv.className='pill '+(x.st==='ok'?'':x.st==='bad'?'bad':'mute')}
     const g=el.querySelector('[data-r=gch]');if(g)g.textContent=fmt(x.gch);
     const cb=el.querySelector('[data-r=cob]');if(cb)cb.textContent=fmt(x.cob);
     if(x.sync)paintSync(el,x);
@@ -488,7 +506,7 @@ function paint(){
   $('#conteoRes').innerHTML=`<div><small>En fajos</small><b>${fmt(c.enFajos)}</b></div><div><small>Sueltos</small><b>${fmt(c.sueltos)}</b></div><div><small>Contado</small><b>${fmt(c.conteo)}</b></div><div><small>Esperado</small><b>${fmt(c.esperado)}</b></div>`+
     (c.hayConteo?`<span class="verdict ${sC}">${esc(verdict(c.difConteo,sC?'bad':'ok'))}</span>`:'');
   $('#cntR').textContent=L.viajes.length?`(${L.viajes.length})`:'';$('#cntD').textContent=L.deposito.length?`(${L.deposito.length})`:'';$('#cntG').textContent=L.gastos.length?`(${L.gastos.length})`:'';$('#cntP').textContent=L.proveedores.length?`(${L.proveedores.length})`:'';const ns=L.sueldos.length+L.socios.length;$('#cntS').textContent=ns?`(${ns})`:'';
-  autoInicio();paintSocios();
+  autoInicio();paintSocios();paintBilletes(c);
   const e=$('#estado');
   if(head.cerrado){e.className='pill';e.textContent='Caja cerrada'}else{e.className='pill warn';e.textContent='Caja abierta'}
   $('#btnCerrar').textContent=head.cerrado?'Reabrir caja':'Cerrar caja del día';
@@ -533,17 +551,18 @@ const bilTable=d=>`<table class="bil"><thead><tr><th>Billete</th><th class="n">C
 const ajBox=(d,titulo)=>`<div class="aj"><span class="ajt">${titulo}</span>${(d.aj||[]).map((a,j)=>`<div class="ajr"><select data-k="aj.${j}.tipo" aria-label="Tipo"><option value="extra" ${a.tipo!=='desc'?'selected':''}>+ Extra</option><option value="desc" ${a.tipo==='desc'?'selected':''}>− Descuento</option></select><input data-k="aj.${j}.concepto" placeholder="Producto extra, envases, desc. mercadería…" autocomplete="off"><input data-k="aj.${j}.monto" inputmode="decimal" placeholder="0" autocomplete="off"><button class="del" data-ajdel="${j}" aria-label="Quitar renglón">✕</button></div>`).join('')}
   <div class="ajb"><button class="add" data-aj="extra">+ Cobro extra</button><button class="add" data-aj="desc">− Descuento</button></div></div>`;
 const resBox=`<div class="res"><div><small>Total a cobrar</small><b data-r="cob"></b></div><div><small>Efectivo que tiene que traer</small><b data-r="esp"></b></div><div><small>Efectivo contado</small><b data-r="ef"></b></div><span data-r="v" class="verdict"></span></div>`;
+const vsum=(titulo,sub,extra)=>`<summary class="vsum"><span class="vt"><b>${titulo}</b><span class="note">${sub}</span></span>${extra||''}<span class="vnum"><span><small>Tiene que traer</small><b data-r="sesp"></b></span><span><small>Contado</small><b data-r="sef"></b></span></span><span class="pill" data-r="sv"></span></summary>`;
 function card(col,{id,d,g},i){
-  if(col==='viajes'&&g)return `<div class="card" data-col="viajes" data-id="${esc(id)}">
-    <div class="shead"><b>${esc(g.camion)} · Viaje ${esc(g.viaje)}</b><span class="note grow">${g.chofer?esc(g.chofer)+' · ':''}sincronizado con Control de Repartos</span><span data-r="estadoViaje"></span></div>
+  if(col==='viajes'&&g)return `<div class="card" data-col="viajes" data-id="${esc(id)}"><details class="vdet">
+    ${vsum(`${esc(g.camion)} · Viaje ${esc(g.viaje)}`,`${g.chofer?esc(g.chofer)+' · ':''}sincronizado con Control de Repartos`,'<span data-r="estadoViaje"></span>')}
     <div class="cbody"><div class="fields"><div class="sync"><table class="sum mini" data-r="sync"></table></div>
       <details class="cli"><summary data-r="cliCount"></summary><div class="scroll" data-r="clientes"></div></details>
       ${ajBox(d,'Ajustes en caja (lo que el chofer no cargó: productos extra, descuentos)')}
-      <label class="f"><span>Notas</span><input data-k="nota" autocomplete="off"></label></div><div>${bilTable(d)}</div></div>${resBox}</div>`;
+      <label class="f"><span>Notas</span><input data-k="nota" autocomplete="off"></label></div><div>${bilTable(d)}</div></div>${resBox}</details></div>`;
   if(col==='viajes'){const n=L.viajes.slice(0,i).filter(x=>!x.g&&x.d.camion===d.camion).length;
-    return `<div class="card" data-col="viajes" data-id="${esc(id)}">${d.sync?'<p class="note" style="color:var(--red);margin-top:0">Este viaje ya no está en Control de Repartos (se eliminó o se archivó). Quedan los billetes que contaste.</p>':''}<div class="chead"><select data-k="camion" aria-label="Camión">${opts([...new Set([...camionesApp,...cfg.camiones])],d.camion)}</select><input class="chofer" data-k="chofer" placeholder="Chofer${n?' · viaje '+(n+1):''}" autocomplete="off"><button class="del" data-del>Quitar</button></div>
+    return `<div class="card" data-col="viajes" data-id="${esc(id)}"><details class="vdet">${vsum(esc(d.camion||'Viaje manual')+(n?' · viaje '+(n+1):''),(d.sync?'ya no está en Control de Repartos':'viaje cargado a mano')+(d.chofer?' · '+esc(d.chofer):''))}${d.sync?'<p class="note" style="color:var(--red);margin-top:0">Este viaje ya no está en Control de Repartos (se eliminó o se archivó). Quedan los billetes que contaste.</p>':''}<div class="chead"><select data-k="camion" aria-label="Camión">${opts([...new Set([...camionesApp,...cfg.camiones])],d.camion)}</select><input class="chofer" data-k="chofer" placeholder="Chofer${n?' · viaje '+(n+1):''}" autocomplete="off"><button class="del" data-del>Quitar</button></div>
     <div class="cbody"><div class="fields">${money('total','Total facturado del viaje')}${ajBox(d,'Cobros extra y descuentos')}
-    ${money('transf','Transferencias (importe)')}${money('qr','Pagos con QR (importe)')}<label class="f"><span>Notas</span><input data-k="nota" autocomplete="off"></label></div><div>${bilTable(d)}</div></div>${resBox}</div>`}
+    ${money('transf','Transferencias (importe)')}${money('qr','Pagos con QR (importe)')}<label class="f"><span>Notas</span><input data-k="nota" autocomplete="off"></label></div><div>${bilTable(d)}</div></div>${resBox}</details></div>`}
   if(col==='deposito')return `<div class="card" data-col="deposito" data-id="${esc(id)}"><div class="chead"><select data-k="punto" aria-label="Punto de venta">${opts(cfg.puntos,d.punto)}</select><input class="chofer" data-k="vendedor" placeholder="Quién rinde" autocomplete="off"><button class="del" data-del>Quitar</button></div>
     <div class="cbody"><div class="fields">${money('cambio','Cambio inicial (billetes que se dejaron a primera hora)')}${money('fact','Total facturado')}${money('transf','Transferencias (importe)')}${money('qr','Pagos con QR (importe)')}<div class="f"><span>Gastos de caja chica de este punto</span><b data-r="gch" style="text-align:right;padding:8px 10px"></b></div></div><div>${bilTable(d)}</div></div>
     <div class="res"><div><small>Efectivo que tiene que rendir</small><b data-r="esp"></b></div><div><small>Efectivo contado</small><b data-r="ef"></b></div><span data-r="v" class="verdict"></span></div></div>`;
@@ -573,9 +592,9 @@ const lastSig={};
 function renderList(col){
   const box=$('#l'+col);lastSig[col]=sig(col);
   if(!L[col].length){box.innerHTML=`<div class="empty">${{viajes:'No hay viajes armados en Control de Repartos para este día.',deposito:'No hay rendiciones de depósito para este día.',proveedores:'No hay pagos a proveedores cargados para este día.',sueldos:'No hay pagos de sueldos cargados para este día.',socios:'No hay retiros de socios cargados para este día.',gastos:'No hay gastos cargados para este día.'}[col]}</div>`;return}
-  const open=new Set($$('#l'+col+' details[open]').map(d=>d.closest('[data-id]')?.dataset.id));
+  const open={};$$('#l'+col+' [data-id]').forEach(c=>{open[c.dataset.id]=[...c.querySelectorAll('details')].map(d=>d.open)});
   box.innerHTML=L[col].map((x,i)=>card(col,x,i)).join('');
-  L[col].forEach(x=>{const el=box.querySelector(`[data-id="${CSS.escape(x.id)}"]`);fill(el,x.d,true);if(open.has(x.id))el.querySelector('details')?.setAttribute('open','')});
+  L[col].forEach(x=>{const el=box.querySelector(`[data-id="${CSS.escape(x.id)}"]`);fill(el,x.d,true);const pr=open[x.id];if(pr)el.querySelectorAll('details').forEach((dt,j)=>{if(j<pr.length)dt.open=pr[j]})});
 }
 function refreshList(col){if(sig(col)!==lastSig[col])renderList(col);else L[col].forEach(x=>{const el=$('#l'+col).querySelector(`[data-id="${CSS.escape(x.id)}"]`);if(el)fill(el,x.d)})}
 function renderConteo(){$('#conteoBil').innerHTML=`<thead><tr><th>Billete</th><th class="n">Fajos ×100</th><th class="n">Sueltos</th><th class="n">Subtotal</th></tr></thead><tbody>${denList({b:{...(head.fajos||{}),...(head.conteo||{})}}).map(n=>`<tr><td>${fmt(n)}</td><td><input data-hk="fajos.${n}" inputmode="numeric" placeholder="0" aria-label="Fajos de ${n}"></td><td><input data-hk="conteo.${n}" inputmode="numeric" placeholder="0" aria-label="Billetes sueltos de ${n}"></td><td class="n" data-csub="${n}"></td></tr>`).join('')}</tbody>`}
@@ -600,14 +619,15 @@ document.addEventListener('click',async e=>{
     if(t.dataset.aj)it.d.aj.push({tipo:t.dataset.aj,concepto:'',monto:''});else it.d.aj.splice(Number(t.dataset.ajdel),1);
     ensureHead();const obj=it.d;queueSave(`${dayPath()}/viajes/${it.id}`,()=>clone(obj),0);renderList('viajes');paint();
     if(t.dataset.aj)[...document.querySelectorAll(`#lviajes [data-id="${CSS.escape(it.id)}"] .ajr [data-k$=concepto]`)].at(-1)?.focus();return}
+  if(t.dataset.vall){$$('#lviajes details.vdet').forEach(d=>d.open=t.dataset.vall==='1');return}
   if(t.dataset.print){const it=L.proveedores.find(x=>x.id===t.dataset.print);if(it)imprimir(it.d);return}
   if(t.dataset.add){const col=t.dataset.add;ensureHead();const ref=db.collection(`${dayPath()}/${col}`).doc();
     const d=col==='viajes'?{camion:camionesApp[0]||cfg.camiones[0]||'Camión',f:{},b:{},aj:[],orden:Date.now()}:col==='deposito'?{punto:cfg.puntos[0]||'Depósito',f:{cambio:cfg.cambio?String(cfg.cambio):''},b:{},orden:Date.now()}:col==='proveedores'?{proveedor:'',detalle:'',comprobante:'',forma:'efectivo',monto:'',f:{},b:{},orden:Date.now()}:col==='sueldos'?{empleado:'',concepto:'Sueldo',forma:'efectivo',monto:'',orden:Date.now()}:col==='socios'?{socio:'',nota:'',forma:'efectivo',monto:'',orden:Date.now()}:{tipo:'gasto',origen:'general',concepto:'',monto:'',orden:Date.now()};
-    L[col].push({id:ref.id,d,g:null});renderList(col);paint();queueSave(ref.path,()=>clone(d),0);
-    const last=$('#l'+col).lastElementChild;last?.querySelector(ROWS[col]?'[data-k='+ROWS[col]+']':'[data-k="f.'+(col==='viajes'?'total':'fact')+'"]')?.focus();return}
+    if(col==='viajes')nuevos.add(ref.id);L[col].push({id:ref.id,d,g:null});renderList(col);paint();queueSave(ref.path,()=>clone(d),0);
+    const last=$('#l'+col).lastElementChild;const vd=last?.querySelector('details.vdet');if(vd)vd.open=true;last?.querySelector(ROWS[col]?'[data-k='+ROWS[col]+']':'[data-k="f.'+(col==='viajes'?'total':'fact')+'"]')?.focus();return}
   if(t.hasAttribute('data-del')){const c=t.closest('[data-col]');const col=c.dataset.col,id=c.dataset.id;
     if(t.dataset.sure!=='1'){t.dataset.sure='1';t.textContent='¿Seguro?';setTimeout(()=>{if(t.isConnected){t.dataset.sure='';t.textContent=ROWS[col]?'✕':'Quitar'}},3000);return}
-    L[col]=L[col].filter(x=>x.id!==id);if(col==='viajes')delete R[id];if(col==='socios')guardarSocDia();renderList(col);paint();const p=`${dayPath()}/${col}/${id}`;
+    L[col]=L[col].filter(x=>x.id!==id);if(col==='viajes'){delete R[id];nuevos.delete(id)}if(col==='socios')guardarSocDia();renderList(col);paint();const p=`${dayPath()}/${col}/${id}`;
     try{if(Q2[p])clearTimeout(Q2[p].timer);pending.delete(p);await db.doc(p).delete()}catch(er){showMsg(errMsg(er))}return}
 });
 $('#btnCerrar').onclick=()=>{const c=calc();
@@ -631,6 +651,34 @@ $('#btnCopiar').onclick=async()=>{const c=calc();const L2=[`*Caja ${fechaLarga(f
   if(c.hayConteo)L2.push(`Contado: ${fmt(c.conteo)} (fajos ${fmt(c.enFajos)} + sueltos ${fmt(c.sueltos)}) → ${verdict(c.difConteo,Math.abs(c.difConteo)<=c.tol?'ok':'bad')}`);
   try{await navigator.clipboard.writeText(L2.join('\n'));$('#copiado').textContent='Copiado, listo para pegar en WhatsApp.'}catch{$('#copiado').textContent='El navegador no permitió copiar.'}
   setTimeout(()=>$('#copiado').textContent='',4000)};
+
+/* ---------- billetes en caja (arranque del día anterior + entradas − pagos con detalle) ---------- */
+function paintBilletes(c){
+  const prev=dias.find(d=>d.fecha<fecha);const ini={},ent={},sal={};let mIni=0,mEnt=0,mSal=0;
+  const sumQ=(dst,b,mult=1)=>Object.entries(b||{}).forEach(([k,v])=>{const q=(parseInt(v)||0)*mult;if(q)dst[k]=(dst[k]||0)+q});
+  const tieneConteo=prev&&(billetes(prev.fajos)+billetes(prev.conteo)+num(prev.conteoMonedas))>0;
+  if(tieneConteo){sumQ(ini,prev.fajos,100);sumQ(ini,prev.conteo);mIni=num(prev.conteoMonedas)}
+  L.viajes.forEach(({d})=>{sumQ(ent,d.b);mEnt+=num(d.f?.monedas)});
+  L.deposito.forEach(({d})=>{sumQ(ent,d.b);mEnt+=num(d.f?.monedas)});
+  L.proveedores.forEach(({d})=>{if(esEf(d)){sumQ(sal,d.b);mSal+=num(d.f?.monedas)}});
+  const dens=[...new Set([...cfg.dens.map(String),...Object.keys(ini),...Object.keys(ent),...Object.keys(sal)])].map(Number).sort((a,b)=>b-a);
+  const disp={};let tot=0;
+  const filas=dens.map(n=>{const i=ini[n]||0,e=ent[n]||0,s2=sal[n]||0,q=i+e-s2;disp[n]=q;tot+=q*n;if(!i&&!e&&!s2)return '';
+    const fj=Math.floor(Math.max(q,0)/100);
+    return `<tr><td>${fmt(n)}</td><td class="n">${i||'—'}</td><td class="n">${e?'+'+e:'—'}</td><td class="n">${s2?'−'+s2:'—'}</td><td class="n ${q<0?'neg':''}"><b>${q}</b>${fj?`<span class="fj">${fj} fajo${fj>1?'s':''}${q%100?' + '+(q%100)+' sueltos':''}</span>`:''}</td><td class="n">${fmt(q*n)}</td></tr>`}).join('');
+  const mq=mIni+mEnt-mSal;tot+=mq;
+  $('#bilCaja').innerHTML=`<thead><tr><th>Billete</th><th class="n">Al inicio</th><th class="n">Entraron</th><th class="n">Salieron</th><th class="n">Hay ahora</th><th class="n">Subtotal</th></tr></thead><tbody>${filas}
+    <tr><td>Monedas / sueltos</td><td class="n">${mIni?fmt(mIni):'—'}</td><td class="n">${mEnt?'+'+fmt(mEnt):'—'}</td><td class="n">${mSal?'−'+fmt(mSal):'—'}</td><td class="n"></td><td class="n">${fmt(mq)}</td></tr>
+    <tr class="tot"><td style="white-space:normal">Total según el detalle</td><td></td><td></td><td></td><td></td><td class="n">${fmt(tot)}</td></tr></tbody>`;
+  const sinDet=tot-c.esperado;const partes=[];
+  if(!prev)partes.push('No hay un día anterior cargado: se cuentan solo los billetes que entraron y salieron hoy.');
+  else if(!tieneConteo)partes.push(`El ${fechaLarga(prev.fecha)} no se hizo el conteo final por billetes, así que no se sabe con qué billetes arrancó la caja. Hacé el conteo al cerrar para tener el detalle mañana.`);
+  else partes.push(`Arranca con los billetes del conteo final del ${fechaLarga(prev.fecha)}, suma los que trajeron los camiones y el depósito, y resta los que se entregaron a proveedores.`);
+  if(Math.abs(sinDet)>0.5&&tieneConteo)partes.push(sinDet>0?`Además salieron ${fmt(sinDet)} sin detalle de billetes (gastos, sueldos, retiros, cambio al depósito o banco), así que de algunas filas hay menos de lo que muestra la tabla.`:`El detalle suma ${fmt(-sinDet)} menos que el efectivo esperado (por ejemplo, si el inicio de caja no coincide con el conteo del día anterior).`);
+  $('#bilNota').textContent=partes.join(' ');
+  const pos=dens.filter(n=>disp[n]>0);
+  $('#provDisp').innerHTML=pos.length?`<span class="note">Billetes disponibles en caja: </span>`+pos.map(n=>`<b>${disp[n]} × ${esc(fmt(n))}</b>`).join(' · ')+(Math.abs(sinDet)>0.5&&tieneConteo&&sinDet>0?` <span class="note">(salieron ${esc(fmt(sinDet))} sin detalle)</span>`:''):'<span class="note">Sin detalle de billetes en caja todavía (hace falta el conteo final del día anterior).</span>';
+}
 
 /* ---------- cuenta de retiros entre socios ---------- */
 function socDia(){const t={};L.socios.forEach(({d})=>{const m=num(d.monto);if(!m)return;const k=(d.socio||'').trim()||'Sin nombre';t[k]=(t[k]||0)+m});return t}
