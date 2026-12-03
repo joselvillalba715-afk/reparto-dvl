@@ -112,7 +112,7 @@ details.bild{margin-top:10px;border-top:1px dashed var(--line);padding-top:6px}d
 .socio-cta b{display:block;font-size:22px;white-space:nowrap}.socio-cta small{color:var(--soft);font-size:13px}
 .socio-cta .fav{color:var(--green);font-weight:700;font-size:13.5px}
 .balance{font-size:17px;font-weight:700;padding:12px 14px;border-radius:12px;background:var(--green-bg);color:var(--green);margin-bottom:6px}.ptot b.big{font-size:26px;line-height:1.1}.ptot small{color:var(--soft);font-size:13px}
-.sue{display:grid;grid-template-columns:minmax(0,1.4fr) 160px 215px 140px auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.sue{display:grid;grid-template-columns:minmax(0,1.3fr) 140px 150px 200px 130px auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .soc{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.6fr) 215px 140px auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .sue.h,.soc.h{font-size:11px;color:var(--soft);font-weight:700;text-transform:uppercase}
 .sue input[data-k=monto],.soc input[data-k=monto]{text-align:right}
@@ -188,6 +188,7 @@ textarea{min-height:120px}
   <button data-t="gastos">Gastos <span id="cntG"></span></button>
   <button data-t="proveedores">Proveedores <span id="cntP"></span></button>
   <button data-t="sueldos">Sueldos y socios <span id="cntS"></span></button>
+  <button data-t="empleados">Empleados</button>
   <button data-t="historial">Historial</button>
   <button data-t="ajustes">Ajustes</button>
 </nav>
@@ -207,8 +208,9 @@ textarea{min-height:120px}
         <table class="sum" id="otrosTable"></table>
       </div>
       <div>
-        <h2>Conteo final</h2>
-        <p class="note">Opcional: contá la caja al cerrar. Anotá los fajos cerrados de 100 billetes y, aparte, los billetes sueltos que no llegan a formar un fajo.</p>
+        <h2>Billetes en caja</h2>
+        <p class="note" id="conteoNota"></p>
+        <button class="ghost" id="btnRecalc" hidden style="margin-bottom:10px">Volver a calcular desde los movimientos</button>
         <div class="card" data-head>
           <table class="bil" id="conteoBil"></table>
           <label class="f" style="margin-top:8px"><span>Monedas / sueltos</span><input data-hk="conteoMonedas" inputmode="decimal" placeholder="0" autocomplete="off"></label>
@@ -222,9 +224,6 @@ textarea{min-height:120px}
         <p class="note" id="cierreNote"></p>
       </div>
     </div>
-    <h2 style="margin-top:22px">Billetes en caja</h2>
-    <p class="note" id="bilNota" style="max-width:900px"></p>
-    <div class="scroll card" style="max-width:900px"><table class="bil2" id="bilCaja"></table></div>
   </section>
 
   <section data-tab="repartos">
@@ -257,7 +256,7 @@ textarea{min-height:120px}
 
   <section data-tab="sueldos">
     <div class="bar"><h2 class="grow">Sueldos</h2><button class="pri add" data-add="sueldos">+ Agregar pago de sueldo</button></div>
-    <div class="sue h"><span>Empleado</span><span>Concepto</span><span>Forma de pago</span><span style="text-align:right">Monto</span><span></span></div>
+    <div class="sue h"><span>Empleado</span><span>Concepto</span><span>Mes del sueldo</span><span>Forma de pago</span><span style="text-align:right">Monto</span><span></span></div>
     <div id="lsueldos"></div>
     <datalist id="empList"></datalist>
     <div class="bar" style="margin-top:26px"><h2 class="grow">Retiros de los socios</h2><button class="pri add" data-add="socios">+ Agregar retiro</button></div>
@@ -269,6 +268,14 @@ textarea{min-height:120px}
     <p class="note" id="socNota"></p>
     <div class="balance" id="socBal"></div>
     <div class="socio-cta" id="socCta"></div>
+  </section>
+
+  <section data-tab="empleados">
+    <div class="bar"><h2 class="grow">Carpetas de empleados</h2><label class="f" style="min-width:190px"><span>Mes del sueldo</span><select id="empMes"></select></label></div>
+    <p class="note">Cada carpeta junta los vales, adelantos y pagos del mes, de todos los días de la caja. Cargá el total del recibo de sueldo y te dice el saldo a pagar.</p>
+    <div class="bar"><button class="ghost" data-eall="1">Abrir todas</button><button class="ghost" data-eall="0">Cerrar todas</button></div>
+    <div id="lemp"></div>
+    <table class="sum" id="empTot" style="margin-top:12px;max-width:560px"></table>
   </section>
 
   <section data-tab="historial">
@@ -366,7 +373,7 @@ const L={viajes:[],deposito:[],gastos:[],proveedores:[],sueldos:[],socios:[]};
 const COLS=['deposito','gastos','proveedores','sueldos','socios'],ROWS={gastos:'concepto',proveedores:'proveedor',sueldos:'empleado',socios:'socio'};
 const esEf=d=>(d.forma||'efectivo')==='efectivo';
 const provMonto=d=>{if(!esEf(d))return num(d.monto);const b=billetes(d.b)+num(d.f?.monedas);return b||num(d.monto)};
-let headLoaded=false,diasLoaded=false;
+let headLoaded=false,diasLoaded=false;const loadedCols=new Set();
 const pending=new Set(), Q2={};
 let started=false;const nuevos=new Set();
 
@@ -453,10 +460,10 @@ function calc(){
   const SU=L.sueldos.map(x=>x.d),SO=L.socios.map(x=>x.d),sm=(a,ef)=>a.filter(x=>esEf(x)===ef).reduce((s,x)=>s+num(x.monto),0);
   const sueEf=sm(SU,true),sueOt=sm(SU,false),socEf=sm(SO,true),socOt=sm(SO,false);
   const esperado=inicio-cambD+efV+efD-gGen-gRet-provEf-sueEf-socEf;
-  const enFajos=100*billetes(head.fajos),sueltos=billetes(head.conteo)+num(head.conteoMonedas);
+  const ce=conteoEf(),auto=autoC();const enFajos=100*billetes(ce.fajos),sueltos=billetes(ce.conteo)+num(ce.conteoMonedas);
   const conteo=enFajos+sueltos,hayConteo=conteo>0;
   const sumV=k=>V.reduce((s,x)=>s+x[k],0),sumD=k=>Dp.reduce((s,x)=>s+x[k],0);
-  return{V,D:Dp,gGen,gRet,gChica,inicio,efV,efD,cambD,provEf,provOtro,P,SU,SO,sueEf,sueOt,socEf,socOt,esperado,conteo,enFajos,sueltos,hayConteo,difConteo:conteo-esperado,tol,
+  return{V,D:Dp,gGen,gRet,gChica,inicio,efV,efD,cambD,provEf,provOtro,P,SU,SO,sueEf,sueOt,socEf,socOt,esperado,ce,auto,conteo,enFajos,sueltos,hayConteo,difConteo:conteo-esperado,tol,
     trT:sumV('tr')+sumD('tr'),qrT:sumV('qr')+sumD('qr'),factV:sumV('total'),extV:sumV('ext'),dscV:sumV('dsc'),ccV:sumV('cc'),factD:sumD('total')};
 }
 const verdict=(diff,st)=>st==='mute'?'Sin contar':st==='ok'?'OK':(diff<0?'Falta '+fmt(-diff):'Sobra '+fmt(diff));
@@ -468,7 +475,7 @@ function paint(){
   const chips=[...c.V,...c.D].map(x=>{let cls=x.st,txt=verdict(x.diff,x.st);
     if(x.sync&&x.s.pend){cls=x.st==='bad'?'bad':'warn';txt=(x.st==='mute'?'':txt+' · ')+`${x.s.pend} sin entregar`}
     return `<div class="chk ${cls}"><b>${esc(x.nombre)}</b><span>${esc(txt)}</span></div>`});
-  if(c.hayConteo){const s=Math.abs(c.difConteo)<=c.tol?'ok':'bad';chips.push(`<div class="chk ${s}"><b>Conteo final</b><span>${esc(verdict(c.difConteo,s))}</span></div>`)}
+  if(c.hayConteo){const s=Math.abs(c.difConteo)<=c.tol?'ok':'bad';chips.push(`<div class="chk ${s}"><b>Billetes en caja${c.auto?' (automático)':''}</b><span>${esc(verdict(c.difConteo,s))}</span></div>`)}
   $('#hChecks').innerHTML=chips.join('')||'<span class="note">Todavía no hay repartos ni rendiciones para este día.</span>';
   for(const x of [...c.V,...c.D]){const el=document.querySelector(`.card[data-id="${CSS.escape(x.id)}"]`);if(!el)continue;
     el.classList.toggle('bad',x.st==='bad');el.classList.toggle('ok',x.st==='ok');
@@ -501,12 +508,14 @@ function paint(){
     const det=Object.keys(d.b||{}).map(Number).filter(n=>parseInt(d.b[n])>0).sort((a,b)=>b-a).map(n=>`${parseInt(d.b[n])} × ${fmt(n)}`);if(num(d.f?.monedas))det.push('monedas '+fmt(num(d.f.monedas)));
     el.querySelector('[data-r=bsum]').textContent=det.length?'Detalle de billetes: '+det.join(' · '):'Cargar detalle de billetes'});
   $('#gastosTot').innerHTML=row('Gastos caja general',c.gGen)+row('Depósitos al banco',c.gRet)+row('Gastos caja chica',c.gChica)+row('Total',c.gGen+c.gRet+c.gChica,'tot');
-  $$('#conteoBil [data-csub]').forEach(td=>{const n=td.dataset.csub;td.textContent=fmt(Number(n)*(100*(parseInt(getK(head,'fajos.'+n))||0)+(parseInt(getK(head,'conteo.'+n))||0)))});
+  if(c.auto)fillHead(false);
+  $$('#conteoBil [data-csub]').forEach(td=>{const n=td.dataset.csub;td.textContent=fmt(Number(n)*(100*(parseInt(getK(c.ce,'fajos.'+n))||0)+(parseInt(getK(c.ce,'conteo.'+n))||0)))});
+  paintConteoNota(c);
   const sC=Math.abs(c.difConteo)<=c.tol?'':'bad';
-  $('#conteoRes').innerHTML=`<div><small>En fajos</small><b>${fmt(c.enFajos)}</b></div><div><small>Sueltos</small><b>${fmt(c.sueltos)}</b></div><div><small>Contado</small><b>${fmt(c.conteo)}</b></div><div><small>Esperado</small><b>${fmt(c.esperado)}</b></div>`+
+  $('#conteoRes').innerHTML=`<div><small>En fajos</small><b>${fmt(c.enFajos)}</b></div><div><small>Sueltos</small><b>${fmt(c.sueltos)}</b></div><div><small>${c.auto?'Total billetes':'Contado'}</small><b>${fmt(c.conteo)}</b></div><div><small>Esperado</small><b>${fmt(c.esperado)}</b></div>`+
     (c.hayConteo?`<span class="verdict ${sC}">${esc(verdict(c.difConteo,sC?'bad':'ok'))}</span>`:'');
   $('#cntR').textContent=L.viajes.length?`(${L.viajes.length})`:'';$('#cntD').textContent=L.deposito.length?`(${L.deposito.length})`:'';$('#cntG').textContent=L.gastos.length?`(${L.gastos.length})`:'';$('#cntP').textContent=L.proveedores.length?`(${L.proveedores.length})`:'';const ns=L.sueldos.length+L.socios.length;$('#cntS').textContent=ns?`(${ns})`:'';
-  autoInicio();paintSocios();paintBilletes(c);
+  autoInicio();paintSocios();paintDisp(c);paintEmpleados();
   const e=$('#estado');
   if(head.cerrado){e.className='pill';e.textContent='Caja cerrada'}else{e.className='pill warn';e.textContent='Caja abierta'}
   $('#btnCerrar').textContent=head.cerrado?'Reabrir caja':'Cerrar caja del día';
@@ -576,7 +585,8 @@ function card(col,{id,d,g},i){
       <details class="bild" ${provMonto(d)?'':'open'}><summary data-r="bsum">Detalle de billetes</summary><div class="bilw">${bilTable(d)}</div></details>`
     :`<div class="grid2"><label class="f"><span>Monto</span><input data-k="monto" inputmode="decimal" placeholder="0" autocomplete="off"></label><label class="f"><span>N° de operación / cheque</span><input data-k="operacion" autocomplete="off" style="text-align:left"></label></div>`}</div>`}
   if(col==='sueldos')return `<div class="sue" data-col="sueldos" data-id="${esc(id)}"><input data-k="empleado" list="empList" placeholder="Empleado" autocomplete="off" aria-label="Empleado">
-    <select data-k="concepto" aria-label="Concepto">${['Sueldo','Quincena','Semana','Adelanto','Aguinaldo','Vacaciones','Otro'].map(o=>`<option ${o===(d.concepto||'Sueldo')?'selected':''}>${o}</option>`).join('')}</select>
+    <select data-k="concepto" aria-label="Concepto">${['Sueldo','Vale','Adelanto','Quincena','Semana','Aguinaldo','Vacaciones','Otro'].map(o=>`<option ${o===(d.concepto||'Sueldo')?'selected':''}>${o}</option>`).join('')}</select>
+    <select data-k="mes" aria-label="Mes del sueldo">${[...new Set([mesAnt(fecha.slice(0,7)),fecha.slice(0,7),d.mes].filter(Boolean))].map(m=>`<option value="${m}" ${m===(d.mes||fecha.slice(0,7))?'selected':''}>${mesTxt(m)}</option>`).join('')}</select>
     ${formaSel(d)}<input data-k="monto" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Monto"><button class="del" data-del aria-label="Quitar">✕</button></div>`;
   if(col==='socios')return `<div class="soc" data-col="socios" data-id="${esc(id)}"><input data-k="socio" list="socList" placeholder="Socio" autocomplete="off" aria-label="Socio">
     <input data-k="nota" placeholder="Observación (ej: para pagar la tarjeta)" autocomplete="off" aria-label="Observación">${formaSel(d)}<input data-k="monto" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Monto"><button class="del" data-del aria-label="Quitar">✕</button></div>`;
@@ -597,17 +607,22 @@ function renderList(col){
   L[col].forEach(x=>{const el=box.querySelector(`[data-id="${CSS.escape(x.id)}"]`);fill(el,x.d,true);const pr=open[x.id];if(pr)el.querySelectorAll('details').forEach((dt,j)=>{if(j<pr.length)dt.open=pr[j]})});
 }
 function refreshList(col){if(sig(col)!==lastSig[col])renderList(col);else L[col].forEach(x=>{const el=$('#l'+col).querySelector(`[data-id="${CSS.escape(x.id)}"]`);if(el)fill(el,x.d)})}
-function renderConteo(){$('#conteoBil').innerHTML=`<thead><tr><th>Billete</th><th class="n">Fajos ×100</th><th class="n">Sueltos</th><th class="n">Subtotal</th></tr></thead><tbody>${denList({b:{...(head.fajos||{}),...(head.conteo||{})}}).map(n=>`<tr><td>${fmt(n)}</td><td><input data-hk="fajos.${n}" inputmode="numeric" placeholder="0" aria-label="Fajos de ${n}"></td><td><input data-hk="conteo.${n}" inputmode="numeric" placeholder="0" aria-label="Billetes sueltos de ${n}"></td><td class="n" data-csub="${n}"></td></tr>`).join('')}</tbody>`}
-function fillHead(force){$$('[data-hk]').forEach(el=>{if(!force&&el===document.activeElement)return;el.value=getK(head,el.dataset.hk)??''})}
+function renderConteo(){const ce=conteoEf();$('#conteoBil').innerHTML=`<thead><tr><th>Billete</th><th class="n">Fajos ×100</th><th class="n">Sueltos</th><th class="n">Subtotal</th></tr></thead><tbody>${denList({b:{...(ce.fajos||{}),...(ce.conteo||{})}}).map(n=>`<tr><td>${fmt(n)}</td><td><input data-hk="fajos.${n}" inputmode="numeric" placeholder="0" aria-label="Fajos de ${n}"></td><td><input data-hk="conteo.${n}" inputmode="numeric" placeholder="0" aria-label="Billetes sueltos de ${n}"></td><td class="n" data-csub="${n}"></td></tr>`).join('')}</tbody>`}
+function fillHead(force){const ce=conteoEf();$$('[data-hk]').forEach(el=>{if(!force&&el===document.activeElement)return;const k=el.dataset.hk;const v=/^(fajos|conteo)/.test(k)?getK(ce,k):getK(head,k);el.value=(v==null||v===0)?'':v})}
 
 /* ---------- eventos ---------- */
 document.addEventListener('input',onEdit);document.addEventListener('change',onEdit);
 function onEdit(e){
   const el=e.target;
-  if(el.dataset.hk){if(head.cerrado)return;setK(head,el.dataset.hk,el.value);saveHead();paint();return}
+  if(el.dataset.rec){const card=el.closest('[data-emp]');if(!card)return;const n=card.dataset.emp;REC[n]=REC[n]||{};REC[n][el.dataset.rec]=el.value;const rp=recPath(),obj=REC;queueSave(rp,()=>clone(obj));paint();return}
+  if(el.dataset.hk){if(head.cerrado)return;const k=el.dataset.hk;
+    if(/^(fajos|conteo)/.test(k)&&autoC()){const ce=estConteo();head.fajos=ce.fajos;head.conteo=ce.conteo;head.conteoMonedas=ce.conteoMonedas;head.conteoManual=true}
+    setK(head,k,el.value);saveHead();paint();return}
   if(!el.dataset.k)return;const c=el.closest('[data-col]');if(!c)return;const col=c.dataset.col,id=c.dataset.id;
   const it=L[col].find(x=>x.id===id);if(!it||head.cerrado)return;
-  setK(it.d,el.dataset.k,el.value);ensureHead();const p=`${dayPath()}/${col}/${id}`,obj=it.d;queueSave(p,()=>clone(obj));if(col==='socios')guardarSocDia();
+  setK(it.d,el.dataset.k,el.value);
+  if(col==='sueldos'){if(el.dataset.k==='mes')it.d.mesAuto=false;if(el.dataset.k==='concepto'&&it.d.mesAuto!==false){it.d.mes=mesDef(el.value);const ms=c.querySelector('[data-k=mes]');if(ms)ms.value=it.d.mes}}
+  ensureHead();const p=`${dayPath()}/${col}/${id}`,obj=it.d;queueSave(p,()=>clone(obj));if(col==='socios')guardarSocDia();if(col==='sueldos')guardarSueDia();
   if(e.type==='change'&&el.tagName==='SELECT'&&((col==='viajes'&&el.dataset.k==='camion')||(col==='proveedores'&&el.dataset.k==='forma')))renderList(col);
   paint();
 }
@@ -619,26 +634,34 @@ document.addEventListener('click',async e=>{
     if(t.dataset.aj)it.d.aj.push({tipo:t.dataset.aj,concepto:'',monto:''});else it.d.aj.splice(Number(t.dataset.ajdel),1);
     ensureHead();const obj=it.d;queueSave(`${dayPath()}/viajes/${it.id}`,()=>clone(obj),0);renderList('viajes');paint();
     if(t.dataset.aj)[...document.querySelectorAll(`#lviajes [data-id="${CSS.escape(it.id)}"] .ajr [data-k$=concepto]`)].at(-1)?.focus();return}
+  if(t.dataset.eall){$$('#lemp details.vdet').forEach(d=>d.open=t.dataset.eall==='1');return}
+  if(t.dataset.pagar){if(head.cerrado)return;const n=t.dataset.pagar,m=empMes,monto=Number(t.dataset.monto)||0;if(!monto)return;
+    ensureHead();const ref=db.collection(`${dayPath()}/sueldos`).doc();const d={empleado:n,concepto:'Sueldo',mes:m,mesAuto:false,forma:'efectivo',monto:String(monto),orden:Date.now()};
+    L.sueldos.push({id:ref.id,d,g:null});renderList('sueldos');queueSave(ref.path,()=>clone(d),0);guardarSueDia();paint();
+    const ok=document.querySelector(`[data-emp="${CSS.escape(n)}"] [data-e=pagok]`);if(ok)ok.textContent=`Se cargó el pago de ${fmt(monto)} en Sueldos de la caja del ${fechaLarga(fecha)}.`;return}
   if(t.dataset.vall){$$('#lviajes details.vdet').forEach(d=>d.open=t.dataset.vall==='1');return}
   if(t.dataset.print){const it=L.proveedores.find(x=>x.id===t.dataset.print);if(it)imprimir(it.d);return}
   if(t.dataset.add){const col=t.dataset.add;ensureHead();const ref=db.collection(`${dayPath()}/${col}`).doc();
-    const d=col==='viajes'?{camion:camionesApp[0]||cfg.camiones[0]||'Camión',f:{},b:{},aj:[],orden:Date.now()}:col==='deposito'?{punto:cfg.puntos[0]||'Depósito',f:{cambio:cfg.cambio?String(cfg.cambio):''},b:{},orden:Date.now()}:col==='proveedores'?{proveedor:'',detalle:'',comprobante:'',forma:'efectivo',monto:'',f:{},b:{},orden:Date.now()}:col==='sueldos'?{empleado:'',concepto:'Sueldo',forma:'efectivo',monto:'',orden:Date.now()}:col==='socios'?{socio:'',nota:'',forma:'efectivo',monto:'',orden:Date.now()}:{tipo:'gasto',origen:'general',concepto:'',monto:'',orden:Date.now()};
+    const d=col==='viajes'?{camion:camionesApp[0]||cfg.camiones[0]||'Camión',f:{},b:{},aj:[],orden:Date.now()}:col==='deposito'?{punto:cfg.puntos[0]||'Depósito',f:{cambio:cfg.cambio?String(cfg.cambio):''},b:{},orden:Date.now()}:col==='proveedores'?{proveedor:'',detalle:'',comprobante:'',forma:'efectivo',monto:'',f:{},b:{},orden:Date.now()}:col==='sueldos'?{empleado:'',concepto:'Sueldo',mes:mesDef('Sueldo'),mesAuto:true,forma:'efectivo',monto:'',orden:Date.now()}:col==='socios'?{socio:'',nota:'',forma:'efectivo',monto:'',orden:Date.now()}:{tipo:'gasto',origen:'general',concepto:'',monto:'',orden:Date.now()};
     if(col==='viajes')nuevos.add(ref.id);L[col].push({id:ref.id,d,g:null});renderList(col);paint();queueSave(ref.path,()=>clone(d),0);
     const last=$('#l'+col).lastElementChild;const vd=last?.querySelector('details.vdet');if(vd)vd.open=true;last?.querySelector(ROWS[col]?'[data-k='+ROWS[col]+']':'[data-k="f.'+(col==='viajes'?'total':'fact')+'"]')?.focus();return}
   if(t.hasAttribute('data-del')){const c=t.closest('[data-col]');const col=c.dataset.col,id=c.dataset.id;
     if(t.dataset.sure!=='1'){t.dataset.sure='1';t.textContent='¿Seguro?';setTimeout(()=>{if(t.isConnected){t.dataset.sure='';t.textContent=ROWS[col]?'✕':'Quitar'}},3000);return}
-    L[col]=L[col].filter(x=>x.id!==id);if(col==='viajes'){delete R[id];nuevos.delete(id)}if(col==='socios')guardarSocDia();renderList(col);paint();const p=`${dayPath()}/${col}/${id}`;
+    L[col]=L[col].filter(x=>x.id!==id);if(col==='viajes'){delete R[id];nuevos.delete(id)}if(col==='socios')guardarSocDia();if(col==='sueldos')guardarSueDia();renderList(col);paint();const p=`${dayPath()}/${col}/${id}`;
     try{if(Q2[p])clearTimeout(Q2[p].timer);pending.delete(p);await db.doc(p).delete()}catch(er){showMsg(errMsg(er))}return}
 });
 $('#btnCerrar').onclick=()=>{const c=calc();
   if(head.cerrado){head.cerrado=false}else{
     const pend=c.V.filter(x=>x.sync&&x.s.pend).reduce((s,x)=>s+x.s.pend,0);
-    if(pend&&$('#btnCerrar').dataset.sure!=='1'){$('#btnCerrar').dataset.sure='1';$('#btnCerrar').textContent=`Hay ${pend} entregas pendientes. ¿Cerrar igual?`;setTimeout(()=>{$('#btnCerrar').dataset.sure='';paint()},4000);return}
+    const aviso=pend?`Hay ${pend} entregas pendientes. ¿Cerrar igual?`:(c.auto&&c.hayConteo&&Math.abs(c.difConteo)>c.tol?`Los billetes no coinciden con lo esperado (${verdict(c.difConteo,'bad')}). ¿Cerrar igual?`:(c.auto?'¿Revisaste los billetes? Tocá de nuevo para cerrar':''));
+    if(aviso&&$('#btnCerrar').dataset.sure!=='1'){$('#btnCerrar').dataset.sure='1';$('#btnCerrar').textContent=aviso;setTimeout(()=>{$('#btnCerrar').dataset.sure='';paint()},5000);return}
     $('#btnCerrar').dataset.sure='';
+    if(c.auto){head.fajos=c.ce.fajos;head.conteo=c.ce.conteo;head.conteoMonedas=c.ce.conteoMonedas;head.conteoManual=true}
     head.cerrado=true;head.cierre=c.hayConteo?c.conteo:c.esperado;
     head.resumen={esperado:c.esperado,conteo:c.hayConteo?c.conteo:null,malos:[...c.V,...c.D].filter(x=>x.st==='bad').map(x=>x.nombre+': '+verdict(x.diff,'bad')),
       facturado:c.factV+c.factD,transf:c.trT,qr:c.qrT,ctacte:c.ccV,gastos:c.gGen+c.gChica,banco:c.gRet,proveedores:c.provEf+c.provOtro,sueldos:c.sueEf+c.sueOt,retirosSocios:c.socEf+c.socOt}}
   saveHead(0);paint()};
+$('#btnRecalc').onclick=()=>{if(head.cerrado)return;delete head.fajos;delete head.conteo;delete head.conteoMonedas;head.conteoManual=false;saveHead(0);renderConteo();fillHead(true);paint()};
 $('#btnCopiar').onclick=async()=>{const c=calc();const L2=[`*Caja ${fechaLarga(fecha)}*`,`Inicio: ${fmt(c.inicio)}`];
   c.V.forEach(x=>L2.push(`${x.nombre}${x.g?.chofer?' ('+x.g.chofer+')':x.d.chofer?' ('+x.d.chofer+')':''}: boletas ${fmt(x.total)}${x.ext?' · extras '+fmt(x.ext):''}${x.dsc?' · desc. '+fmt(x.dsc):''} · transf ${fmt(x.tr)} · QR ${fmt(x.qr)}${x.cc?' · cta cte '+fmt(x.cc):''} · efvo ${fmt(x.ef)} → ${verdict(x.diff,x.st)}`));
   c.D.forEach(x=>L2.push(`${x.nombre}: ${x.camb?'cambio '+fmt(x.camb)+' · ':''}facturado ${fmt(x.total)} · transf ${fmt(x.tr)} · QR ${fmt(x.qr)} · caja chica ${fmt(x.gch)} · efvo ${fmt(x.ef)} → ${verdict(x.diff,x.st)}`));
@@ -652,33 +675,89 @@ $('#btnCopiar').onclick=async()=>{const c=calc();const L2=[`*Caja ${fechaLarga(f
   try{await navigator.clipboard.writeText(L2.join('\n'));$('#copiado').textContent='Copiado, listo para pegar en WhatsApp.'}catch{$('#copiado').textContent='El navegador no permitió copiar.'}
   setTimeout(()=>$('#copiado').textContent='',4000)};
 
-/* ---------- billetes en caja (arranque del día anterior + entradas − pagos con detalle) ---------- */
-function paintBilletes(c){
-  const prev=dias.find(d=>d.fecha<fecha);const ini={},ent={},sal={};let mIni=0,mEnt=0,mSal=0;
-  const sumQ=(dst,b,mult=1)=>Object.entries(b||{}).forEach(([k,v])=>{const q=(parseInt(v)||0)*mult;if(q)dst[k]=(dst[k]||0)+q});
-  const tieneConteo=prev&&(billetes(prev.fajos)+billetes(prev.conteo)+num(prev.conteoMonedas))>0;
-  if(tieneConteo){sumQ(ini,prev.fajos,100);sumQ(ini,prev.conteo);mIni=num(prev.conteoMonedas)}
-  L.viajes.forEach(({d})=>{sumQ(ent,d.b);mEnt+=num(d.f?.monedas)});
-  L.deposito.forEach(({d})=>{sumQ(ent,d.b);mEnt+=num(d.f?.monedas)});
-  L.proveedores.forEach(({d})=>{if(esEf(d)){sumQ(sal,d.b);mSal+=num(d.f?.monedas)}});
-  const dens=[...new Set([...cfg.dens.map(String),...Object.keys(ini),...Object.keys(ent),...Object.keys(sal)])].map(Number).sort((a,b)=>b-a);
-  const disp={};let tot=0;
-  const filas=dens.map(n=>{const i=ini[n]||0,e=ent[n]||0,s2=sal[n]||0,q=i+e-s2;disp[n]=q;tot+=q*n;if(!i&&!e&&!s2)return '';
-    const fj=Math.floor(Math.max(q,0)/100);
-    return `<tr><td>${fmt(n)}</td><td class="n">${i||'—'}</td><td class="n">${e?'+'+e:'—'}</td><td class="n">${s2?'−'+s2:'—'}</td><td class="n ${q<0?'neg':''}"><b>${q}</b>${fj?`<span class="fj">${fj} fajo${fj>1?'s':''}${q%100?' + '+(q%100)+' sueltos':''}</span>`:''}</td><td class="n">${fmt(q*n)}</td></tr>`}).join('');
-  const mq=mIni+mEnt-mSal;tot+=mq;
-  $('#bilCaja').innerHTML=`<thead><tr><th>Billete</th><th class="n">Al inicio</th><th class="n">Entraron</th><th class="n">Salieron</th><th class="n">Hay ahora</th><th class="n">Subtotal</th></tr></thead><tbody>${filas}
-    <tr><td>Monedas / sueltos</td><td class="n">${mIni?fmt(mIni):'—'}</td><td class="n">${mEnt?'+'+fmt(mEnt):'—'}</td><td class="n">${mSal?'−'+fmt(mSal):'—'}</td><td class="n"></td><td class="n">${fmt(mq)}</td></tr>
-    <tr class="tot"><td style="white-space:normal">Total según el detalle</td><td></td><td></td><td></td><td></td><td class="n">${fmt(tot)}</td></tr></tbody>`;
-  const sinDet=tot-c.esperado;const partes=[];
-  if(!prev)partes.push('No hay un día anterior cargado: se cuentan solo los billetes que entraron y salieron hoy.');
-  else if(!tieneConteo)partes.push(`El ${fechaLarga(prev.fecha)} no se hizo el conteo final por billetes, así que no se sabe con qué billetes arrancó la caja. Hacé el conteo al cerrar para tener el detalle mañana.`);
-  else partes.push(`Arranca con los billetes del conteo final del ${fechaLarga(prev.fecha)}, suma los que trajeron los camiones y el depósito, y resta los que se entregaron a proveedores.`);
-  if(Math.abs(sinDet)>0.5&&tieneConteo)partes.push(sinDet>0?`Además salieron ${fmt(sinDet)} sin detalle de billetes (gastos, sueldos, retiros, cambio al depósito o banco), así que de algunas filas hay menos de lo que muestra la tabla.`:`El detalle suma ${fmt(-sinDet)} menos que el efectivo esperado (por ejemplo, si el inicio de caja no coincide con el conteo del día anterior).`);
-  $('#bilNota').textContent=partes.join(' ');
-  const pos=dens.filter(n=>disp[n]>0);
-  $('#provDisp').innerHTML=pos.length?`<span class="note">Billetes disponibles en caja: </span>`+pos.map(n=>`<b>${disp[n]} × ${esc(fmt(n))}</b>`).join(' · ')+(Math.abs(sinDet)>0.5&&tieneConteo&&sinDet>0?` <span class="note">(salieron ${esc(fmt(sinDet))} sin detalle)</span>`:''):'<span class="note">Sin detalle de billetes en caja todavía (hace falta el conteo final del día anterior).</span>';
+/* ---------- billetes en caja: arrancan con el conteo del día anterior + entradas − pagos con detalle ---------- */
+function estConteo(){
+  const prev=dias.find(d=>d.fecha<fecha);const q={};let mon=0;
+  const add=(b,m=1)=>Object.entries(b||{}).forEach(([k,v])=>{const n=(parseInt(v)||0)*m;if(n)q[k]=(q[k]||0)+n});
+  const tiene=!!prev&&(billetes(prev.fajos)+billetes(prev.conteo)+num(prev.conteoMonedas))>0;
+  if(tiene){add(prev.fajos,100);add(prev.conteo);mon+=num(prev.conteoMonedas)}
+  L.viajes.forEach(({d})=>{add(d.b);mon+=num(d.f?.monedas)});
+  L.deposito.forEach(({d})=>{add(d.b);mon+=num(d.f?.monedas)});
+  L.proveedores.forEach(({d})=>{if(esEf(d)){add(d.b,-1);mon-=num(d.f?.monedas)}});
+  const fajos={},conteo={};
+  Object.entries(q).forEach(([k,n])=>{const pf=tiene?(parseInt(prev.fajos?.[k])||0):0;const f=Math.max(0,Math.min(pf,Math.floor(n/100)));if(f)fajos[k]=String(f);const r=n-f*100;if(r)conteo[k]=String(r)});
+  return{fajos,conteo,conteoMonedas:mon?String(mon):'',tiene,prev};
 }
+const autoC=()=>!head.conteoManual&&!head.cerrado;
+function conteoEf(){return autoC()?estConteo():{fajos:head.fajos||{},conteo:head.conteo||{},conteoMonedas:head.conteoMonedas||''}}
+function paintConteoNota(c){
+  const n=$('#conteoNota'),b=$('#btnRecalc');b.hidden=c.auto||!!head.cerrado;
+  if(head.cerrado){n.textContent='Billetes con los que cerró la caja. Mañana la caja arranca con estos billetes.';return}
+  if(!c.auto){n.textContent='Conteo corregido a mano: ya no se actualiza solo. Si querés que vuelva a sumar las entradas y pagos del día, tocá “Volver a calcular”.';return}
+  const e=c.ce;let t=e.tiene?`Se completa solo: billetes con los que cerró la caja el ${fechaLarga(e.prev.fecha)}, más lo que trajeron camiones y depósito, menos lo que se pagó a proveedores.`:
+    (e.prev?`El ${fechaLarga(e.prev.fecha)} se cerró sin detalle de billetes, así que solo se suman los billetes que entraron hoy.`:'Se completa solo con los billetes que entran y salen en el día.');
+  if(c.hayConteo&&c.difConteo>c.tol)t+=` Salieron ${fmt(c.difConteo)} sin detalle de billetes (gastos, sueldos, retiros, cambio o banco): corregí esos billetes para que dé OK.`;
+  else if(c.hayConteo&&c.difConteo<-c.tol)t+=` Faltan ${fmt(-c.difConteo)} respecto de lo esperado: revisá el inicio de caja o contá los billetes.`;
+  n.textContent=t+' Al cerrar, contá la caja y corregí lo que no coincida.';
+}
+function paintDisp(c){
+  const q={};Object.entries(c.ce.fajos||{}).forEach(([k,v])=>q[k]=(q[k]||0)+100*(parseInt(v)||0));Object.entries(c.ce.conteo||{}).forEach(([k,v])=>q[k]=(q[k]||0)+(parseInt(v)||0));
+  const pos=Object.keys(q).map(Number).filter(n=>q[n]>0).sort((a,b)=>b-a);
+  $('#provDisp').innerHTML=pos.length?`<span class="note">Billetes en caja ahora: </span>`+pos.map(n=>`<b>${q[n]} × ${esc(fmt(n))}</b>`).join(' · ')+(c.auto&&c.difConteo>c.tol?` <span class="note">(salieron ${esc(fmt(c.difConteo))} sin detalle)</span>`:''):'<span class="note">Todavía no hay detalle de billetes en caja (se completa con el cierre del día anterior).</span>';
+}
+
+/* ---------- carpetas de empleados ---------- */
+const mesAnt=m=>{const[y,mo]=m.split('-').map(Number);const d=new Date(y,mo-2,1);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`};
+const mesTxt=m=>{const[y,mo]=m.split('-').map(Number);return new Date(y,mo-1,1).toLocaleDateString('es-AR',{month:'long',year:'numeric'})};
+const mesDef=conc=>(['Sueldo','Aguinaldo','Vacaciones'].includes(conc)&&Number(fecha.slice(8))<=15)?mesAnt(fecha.slice(0,7)):fecha.slice(0,7);
+let empMes='',REC={},recUnsub=null,lastEmpSig='';
+const recPath=()=>`${COL_DIAS}/_meta/recibos/${empMes}`;
+function sueDia(){return L.sueldos.filter(({d})=>num(d.monto)).map(({id,d})=>({id,empleado:(d.empleado||'').trim(),concepto:d.concepto||'Sueldo',mes:d.mes||fecha.slice(0,7),forma:d.forma||'efectivo',monto:num(d.monto)}))}
+function guardarSueDia(){const t=sueDia();if(JSON.stringify(t)===JSON.stringify(head.sueldos||[]))return;head.sueldos=t;saveHead()}
+function movsMes(m){const out=[];
+  dias.forEach(d=>{if(d.fecha===fecha)return;(d.sueldos||[]).forEach(x=>{if((x.mes||d.fecha.slice(0,7))===m)out.push({...x,fecha:d.fecha})})});
+  sueDia().forEach(x=>{if(x.mes===m)out.push({...x,fecha})});
+  return out.sort((a,b)=>a.fecha.localeCompare(b.fecha));
+}
+function subRecibos(){if(recUnsub)recUnsub();REC={};lastEmpSig='';const m=empMes,rp=recPath();
+  recUnsub=db.doc(rp).onSnapshot(s=>{if(m!==empMes||pending.has(rp))return;REC=clone(s.data());paint()},e=>console.error(e));}
+function initMeses(){const sel=$('#empMes');const hoy=todayStr().slice(0,7);const ms=[];let m=hoy;for(let i=0;i<14;i++){ms.push(m);m=mesAnt(m)}
+  sel.innerHTML=ms.map(x=>`<option value="${x}">${esc(mesTxt(x))}</option>`).join('');
+  empMes=Number(todayStr().slice(8))<=15?mesAnt(hoy):hoy;sel.value=empMes;
+  sel.onchange=()=>{empMes=sel.value;subRecibos();paint()};subRecibos();}
+function paintEmpleados(){
+  if(!empMes)return;const movs=movsMes(empMes);
+  const names=[...new Set([...cfg.empleados,...movs.map(x=>x.empleado||'Sin nombre'),...Object.keys(REC).filter(k=>num(REC[k]?.recibo))])];
+  const box=$('#lemp');const sig=empMes+'|'+names.join('|');
+  if(sig!==lastEmpSig){lastEmpSig=sig;const open=new Set($$('#lemp details[open]').map(d=>d.closest('[data-emp]').dataset.emp));
+    box.innerHTML=names.length?names.map(n=>`<div class="card" data-emp="${esc(n)}"><details class="vdet" ${open.has(n)?'open':''}><summary class="vsum"><span class="vt"><b>${esc(n)}</b><span class="note" data-e="sub"></span></span>
+      <span class="vnum"><span><small>Recibo</small><b data-e="rec"></b></span><span><small>Ya cobró</small><b data-e="pag"></b></span></span><span class="pill" data-e="saldo"></span></summary>
+      <div class="cbody"><div class="scroll" data-e="movs"></div><div class="fields">
+        <label class="f"><span>Total del recibo de sueldo de ${esc(mesTxt(empMes))}</span><input data-rec="recibo" inputmode="decimal" placeholder="0" autocomplete="off"><em data-e="recx"></em></label>
+        <label class="f"><span>Observación</span><input data-rec="nota" autocomplete="off" style="text-align:left"></label>
+        <div data-e="pagar"></div><div class="note" data-e="pagok"></div></div></div></details></div>`).join(''):'<div class="empty">No hay empleados ni movimientos en este mes. Cargá los empleados en Ajustes.</div>';
+  }
+  let tR=0,tP=0,tS=0;
+  names.forEach(n=>{const el=box.querySelector(`[data-emp="${CSS.escape(n)}"]`);if(!el)return;
+    const mv=movs.filter(x=>(x.empleado||'Sin nombre')===n);const rec=num(REC[n]?.recibo);const pag=mv.reduce((s,x)=>s+num(x.monto),0);const saldo=rec-pag;
+    const vales=mv.filter(x=>x.concepto!=='Sueldo').reduce((s,x)=>s+num(x.monto),0);
+    tR+=rec;tP+=pag;tS+=Math.max(0,saldo);
+    el.querySelector('[data-e=sub]').textContent=mv.length?`${mv.length} movimiento${mv.length>1?'s':''} · vales y adelantos ${fmt(vales)}`:'Sin movimientos este mes';
+    el.querySelector('[data-e=rec]').textContent=rec?fmt(rec):'—';el.querySelector('[data-e=pag]').textContent=fmt(pag);
+    const sp=el.querySelector('[data-e=saldo]');
+    if(!rec){sp.className='pill mute';sp.textContent='Falta el recibo'}
+    else if(Math.abs(saldo)<0.5){sp.className='pill';sp.textContent='Pagado'}
+    else if(saldo>0){sp.className='pill warn';sp.textContent='Saldo a pagar '+fmt(saldo)}
+    else{sp.className='pill bad';sp.textContent='Se pagó de más '+fmt(-saldo)}
+    el.querySelector('[data-e=movs]').innerHTML=`<table><thead><tr><th>Fecha</th><th>Concepto</th><th>Forma</th><th class="n">Monto</th></tr></thead><tbody>${mv.map(x=>`<tr><td>${esc(new Date(x.fecha+'T12:00:00').toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'}))}</td><td>${esc(x.concepto)}</td><td>${esEf(x)?'Efectivo':'Transferencia'}</td><td class="n">${fmt(num(x.monto))}</td></tr>`).join('')||'<tr><td colspan="4" class="note">Sin vales ni pagos este mes.</td></tr>'}
+      <tr class="tot"><td colspan="3"><b>Total cobrado</b></td><td class="n"><b>${fmt(pag)}</b></td></tr>${rec?`<tr><td colspan="3">Recibo de sueldo</td><td class="n">${fmt(rec)}</td></tr><tr><td colspan="3"><b>${saldo>=0?'Saldo a pagar':'Pagado de más'}</b></td><td class="n"><b>${fmt(Math.abs(saldo))}</b></td></tr>`:''}</tbody></table>`;
+    el.querySelectorAll('[data-rec]').forEach(i=>{if(i!==document.activeElement)i.value=REC[n]?.[i.dataset.rec]??''});
+    const rx=REC[n]?.recibo;el.querySelector('[data-e=recx]').textContent=isExpr(rx)?'= '+fmt(num(rx)):'';
+    el.querySelector('[data-e=pagar]').innerHTML=rec&&saldo>0.5?(head.cerrado?`<span class="note">La caja del ${esc(fechaLarga(fecha))} está cerrada: abrí otro día para pagar el saldo.</span>`:`<button class="pri" data-pagar="${esc(n)}" data-monto="${saldo}">Pagar saldo de ${esc(fmt(saldo))} en efectivo hoy</button>`):'';
+  });
+  $('#empTot').innerHTML=names.length?`<tr><td>Total recibos de ${esc(mesTxt(empMes))}</td><td class="n">${fmt(tR)}</td></tr><tr><td>Ya cobrado (vales, adelantos y pagos)</td><td class="n">${fmt(tP)}</td></tr><tr class="tot"><td>Saldo total a pagar</td><td class="n">${fmt(tS)}</td></tr>`:'';
+}
+function syncRes(){if(!headLoaded||!loadedCols.has('sueldos')||!loadedCols.has('socios'))return;guardarSocDia();guardarSueDia()}
 
 /* ---------- cuenta de retiros entre socios ---------- */
 function socDia(){const t={};L.socios.forEach(({d})=>{const m=num(d.monto);if(!m)return;const k=(d.socio||'').trim()||'Sin nombre';t[k]=(t[k]||0)+m});return t}
@@ -745,14 +824,14 @@ $('#cfgSave').onclick=async()=>{const lines=s=>s.split('\n').map(x=>x.trim()).fi
 
 /* ---------- datos ---------- */
 function subDay(){
-  unsubs.forEach(u=>u());unsubs=[];head={};headExists=false;headLoaded=false;ENT=[];Object.keys(R).forEach(k=>delete R[k]);L.viajes=[];COLS.forEach(k=>L[k]=[]);
+  unsubs.forEach(u=>u());unsubs=[];head={};headExists=false;headLoaded=false;loadedCols.clear();ENT=[];Object.keys(R).forEach(k=>delete R[k]);L.viajes=[];COLS.forEach(k=>L[k]=[]);
   ['viajes',...COLS].forEach(renderList);renderConteo();fillHead(true);paint();
   const f=fecha,dp=COL_DIAS+'/'+f;clearTimeout(loadTimer);
   $('#estado').className='pill mute';$('#estado').textContent='Cargando…';
   loadTimer=setTimeout(()=>showMsg('No se pueden leer los datos todavía. Revisá la conexión.'),10000);
   const fail=e=>{clearTimeout(loadTimer);console.error(e);showMsg(e?.code==='permission-denied'?'Firebase no deja leer la caja: hay que habilitar la colección caja_dias en las reglas de Firestore.':'Se perdió la conexión con la base de datos. Recargá la página.')};
   unsubs.push(db.doc(dp).onSnapshot(s=>{if(f!==fecha)return;if(!s.metadata.fromCache){clearTimeout(loadTimer);showMsg('')}
-    if(pending.has(dp))return;if(!s.metadata.fromCache)headLoaded=true;headExists=s.exists;head=clone(s.data());renderConteo();fillHead(true);paint()},fail));
+    if(pending.has(dp))return;if(!s.metadata.fromCache)headLoaded=true;headExists=s.exists;head=clone(s.data());renderConteo();fillHead(true);paint();syncRes()},fail));
   unsubs.push(onSnapshot(query(collection(fs,'entregas'),where('fecha','==',f)),s=>{if(f!==fecha)return;ENT=s.docs.map(d=>({id:d.id,...d.data()}));L.viajes=buildViajes();refreshList('viajes');paint()},fail));
   unsubs.push(db.collection(`${dp}/viajes`).onSnapshot(s=>{if(f!==fecha)return;Object.keys(R).forEach(k=>delete R[k]);s.docs.forEach(d=>R[d.id]=d.data());L.viajes=buildViajes();refreshList('viajes');paint()},fail));
   for(const col of COLS){
@@ -760,7 +839,7 @@ function subDay(){
       const old=Object.fromEntries(L[col].map(x=>[x.id,x]));
       L[col]=s.docs.map(doc=>{const p=`${dp}/${col}/${doc.id}`;return pending.has(p)&&old[doc.id]?old[doc.id]:{id:doc.id,d:clone(doc.data())}});
       Object.values(old).forEach(x=>{if(!L[col].some(y=>y.id===x.id)&&pending.has(`${dp}/${col}/${x.id}`))L[col].push(x)});
-      refreshList(col);paint()},fail));
+      if(!s.metadata.fromCache)loadedCols.add(col);refreshList(col);paint();if(col==='sueldos'||col==='socios')syncRes()},fail));
   }
 }
 function setFecha(f){if(!f)return;fecha=f;$('#fecha').value=f;subDay()}
@@ -769,7 +848,7 @@ $('#prev').onclick=()=>setFecha(addDays(fecha,-1));$('#next').onclick=()=>setFec
 
 async function start(){
   if(started)return;started=true;
-  $('#fecha').value=fecha;fillCfg();renderHist();
+  $('#fecha').value=fecha;fillCfg();renderHist();initMeses();
   onSnapshot(collection(fs,'usuarios'),s=>{camionesApp=[...new Set(s.docs.map(d=>d.data().camion).filter(Boolean))].sort()},()=>{});
   db.doc(DOC_CFG).onSnapshot(s=>{const before=JSON.stringify(cfg);if(s.exists){const d=s.data();cfg={camiones:d.camiones?[...d.camiones]:[],puntos:d.puntos?.length?[...d.puntos]:DEF.puntos,dens:d.dens?.length?[...d.dens]:DEF.dens,tol:d.tol??0,cambio:d.cambio??0,proveedores:d.proveedores?[...d.proveedores]:[],empleados:d.empleados?[...d.empleados]:[],socios:d.socios?[...d.socios]:[],socPrev:d.socPrev||{},socDesde:d.socDesde||''}}
     else cfg=clone(DEF);if(JSON.stringify(cfg)===before)return;fillCfg();['viajes',...COLS].forEach(renderList);renderConteo();fillHead(true);paint()},()=>{});
