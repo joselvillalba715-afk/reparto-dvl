@@ -104,6 +104,10 @@ details.vdet[open]>.vsum{margin-bottom:12px;padding-bottom:10px;border-bottom:1p
 @media(max-width:600px){.bil2 td,.bil2 th{padding:5px 4px}.bil2 .fj{white-space:normal}.bil2 th:nth-child(2),.bil2 td:nth-child(2),.bil2 th:nth-child(3),.bil2 td:nth-child(3),.bil2 th:nth-child(4),.bil2 td:nth-child(4){display:none}}.bil2 td.n b{font-size:15px}.bil2 tr.tot td{font-weight:800;border-top:2px solid var(--ink);border-bottom:0}
 .bil2 .fj{display:block;font-size:12px;color:var(--soft);font-weight:400}.bil2 .neg{color:var(--red)}
 .disp{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:14px}.disp b{white-space:nowrap}
+.ctlr{display:grid;grid-template-columns:150px 140px minmax(0,1fr) 44px;gap:6px;margin-bottom:6px}
+.ctlr input[data-k$=monto]{text-align:right}
+.ctlt{font-size:13.5px;margin:6px 0}.ctlt td.neg{color:var(--red);font-weight:700}
+.ctlw{background:var(--red-bg);color:var(--red);border-radius:8px;padding:8px 10px;font-size:13.5px;margin:6px 0}
 .pres{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:12px;align-items:end}
 details.bild{margin-top:10px;border-top:1px dashed var(--line);padding-top:6px}details.bild summary{cursor:pointer;font-weight:600;font-size:13.5px;color:var(--soft);padding:6px 0}
 .bilw{max-width:560px}
@@ -138,6 +142,7 @@ textarea{min-height:120px}
  .gast{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.gast.h{display:none}.gast .concepto{grid-column:1/-1}
  .pgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pgrid [data-k=proveedor],.pgrid [data-k=detalle]{grid-column:1/-1}.pgrid .del{grid-column:1/-1;justify-self:end;min-height:32px}.pres{grid-template-columns:minmax(0,1fr)}
  .sue,.soc{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:10px 0}.sue.h,.soc.h{display:none}.sue [data-k=empleado],.soc [data-k=socio],.soc [data-k=nota]{grid-column:1/-1}
+ .ctlr{grid-template-columns:minmax(0,1fr) 120px 44px}.ctlr input[data-k$=ref]{grid-column:1/-1;grid-row:2}
  .ajr{grid-template-columns:minmax(0,1fr) 110px 44px}.ajr input[data-k$=concepto]{grid-column:1/-1;grid-row:2}
  .res .verdict{margin-inline-start:0;width:100%}
  .vt{width:calc(100% - 24px)}.vnum{margin-inline-start:22px}
@@ -426,11 +431,11 @@ function pagoTxt(e){
 function buildViajes(){
   const old=Object.fromEntries(L.viajes.map(x=>[x.id,x]));const out=[];const seen=new Set();
   grupos().forEach((g,i)=>{const id=rid(g.key);seen.add(id);
-    let d=old[id]?.d;if(!d||(!pending.has(`${dayPath()}/viajes/${id}`)&&R[id]))d=R[id]?clone(R[id]):(d||{sync:g.key,camion:g.camion,viaje:g.viaje,b:{},f:{},aj:[],orden:i});
+    let d=old[id]?.d;if(!d)d=R[id]?clone(R[id]):{sync:g.key,camion:g.camion,viaje:g.viaje,b:{},f:{},aj:[],orden:i};
     out.push({id,d,g})});
   const extra=Object.keys(R).filter(id=>!seen.has(id));
   L.viajes.forEach(x=>{if(R[x.id])nuevos.delete(x.id);if(!x.g&&!seen.has(x.id)&&!R[x.id]&&(nuevos.has(x.id)||pending.has(`${dayPath()}/viajes/${x.id}`)))extra.push(x.id)});
-  [...new Set(extra)].map(id=>{const p=`${dayPath()}/viajes/${id}`;const d=(pending.has(p)&&old[id])?old[id].d:clone(R[id]||old[id]?.d);return{id,d,g:null}})
+  [...new Set(extra)].map(id=>{const p=`${dayPath()}/viajes/${id}`;const d=old[id]?old[id].d:clone(R[id]);return{id,d,g:null}})
     .sort((a,b)=>(a.d.orden||0)-(b.d.orden||0)).forEach(x=>out.push(x));
   return out;
 }
@@ -538,7 +543,7 @@ function autoInicio(){
 }
 function paintSync(el,x){
   const s=x.s,row=(l,v,cls='')=>`<tr class="${cls}"><td>${l}</td><td class="n">${fmt(v)}</td></tr>`;
-  el.querySelector('[data-r=estadoViaje]').innerHTML=`<span class="pill ${s.pend?'warn':''}">${s.ent}/${s.n} entregados${s.rech?` · ${s.rech} rechazados`:''}${s.pend?` · ${s.pend} pendientes`:''}</span>`;
+  const rc=cruceCtl(x);el.querySelector('[data-r=estadoViaje]').innerHTML=`<span class="pill ${s.pend?'warn':''}">${s.ent}/${s.n} entregados${s.rech?` · ${s.rech} rechazados`:''}${s.pend?` · ${s.pend} pendientes`:''}</span>`+(rc.pap.length?` <span class="pill ${rc.ok?'':'bad'}">Transf/QR ${rc.ok?'✓':'≠'}</span>`:'');
   el.querySelector('[data-r=sync]').innerHTML=row('Boletas entregadas',s.fact)+(s.ext?row('+ Venta de envases',s.ext):'')+(s.dsc?row('− Descuentos (chofer)',-s.dsc):'')+
     row('Total cobrado según chofer',s.cob,'tot')+row('Transferencias',s.tr)+row('QR',s.qr)+(s.cc?row('Quedó en cuenta corriente',s.cc):'')+row('Efectivo según chofer',s.ef);
   el.querySelector('[data-r=cliCount]').textContent=`Ver clientes y formas de pago (${s.n})`;
@@ -548,6 +553,32 @@ function paintSync(el,x){
     const vend=Object.entries(e.envases||{}).filter(([,m])=>m.vendieron).map(([t,m])=>`${t}: ${m.vendieron} bot. vendidas`);
     const extras=[ds?`Desc. ${fmt(ds)}${e.descuento.motivo?' ('+e.descuento.motivo+')':''}`:'',...vend,e.anticipo?`Transfirió antes ${fmt(+e.anticipo.monto||0)}`:''].filter(Boolean).join(' · ');
     return `<tr><td>${esc(e.nombre)}</td><td class="n">${fmt(b)}</td><td class="n">${tc==null?'—':fmt(tc)}</td><td>${esc(pagoTxt(e))}</td><td>${esc(extras)||'—'}</td></tr>`}).join('')}</tbody></table>`;
+  paintCtl(el,x);
+}
+/* cruce de transferencias y QR: papel/tickets contra lo que marcó el chofer */
+function cruceCtl(x){
+  const app=[];x.g.lista.forEach(e=>{if(e.estado!=='entregado')return;const b=+e.montoBoleta||0,tc=+(e.totalCobrado??b)||0;
+    if(e.formaPago==='transferencia')app.push({tipo:'transferencia',monto:tc,cli:e.nombre});
+    else if(e.formaPago==='qr')app.push({tipo:'qr',monto:tc,cli:e.nombre});
+    else if(e.formaPago==='mixto'){const m=e.montos||{};if(+m.transferencia)app.push({tipo:'transferencia',monto:+m.transferencia,cli:e.nombre});if(+m.qr)app.push({tipo:'qr',monto:+m.qr,cli:e.nombre})}});
+  const pap=(x.d.ctl||[]).map(a=>({tipo:a.tipo==='qr'?'qr':'transferencia',monto:num(a.monto),ref:a.ref||''})).filter(a=>a.monto);
+  const usado=new Set();const sinApp=[];
+  pap.forEach(a=>{const k=app.findIndex((b,i)=>!usado.has(i)&&b.tipo===a.tipo&&Math.abs(b.monto-a.monto)<0.5);if(k<0)sinApp.push(a);else usado.add(k)});
+  const sinPap=app.filter((b,i)=>!usado.has(i));
+  const tot=(l,t)=>l.filter(a=>a.tipo===t).reduce((s,a)=>s+a.monto,0),cnt=(l,t)=>l.filter(a=>a.tipo===t).length;
+  return{app,pap,sinApp,sinPap,tot,cnt,ok:!sinApp.length&&!sinPap.length};
+}
+function paintCtl(el,x){
+  const box=el.querySelector('[data-r=ctlRes]');if(!box)return;const r=cruceCtl(x);const sum=el.querySelector('[data-r=ctlSum]');
+  if(!r.pap.length){sum.innerHTML='Control de transferencias y QR <span class="pill mute">sin cargar</span>';
+    box.innerHTML=r.app.length?`<p class="note">Según la app, el chofer marcó ${r.cnt(r.app,'transferencia')} transferencias (${fmt(r.tot(r.app,'transferencia'))}) y ${r.cnt(r.app,'qr')} QR (${fmt(r.tot(r.app,'qr'))}).</p>`:'<p class="note">El chofer no marcó transferencias ni QR en la app.</p>';return}
+  sum.innerHTML=`Control de transferencias y QR <span class="pill ${r.ok?'':'bad'}">${r.ok?'Coincide con la app':(r.sinApp.length+r.sinPap.length)+' sin coincidir'}</span>`;
+  const fila=(t,l)=>{const a=r.tot(r.pap,t),b=r.tot(r.app,t),d=a-b;return `<tr><td>${l}</td><td class="n">${r.cnt(r.pap,t)} · ${fmt(a)}</td><td class="n">${r.cnt(r.app,t)} · ${fmt(b)}</td><td class="n ${Math.abs(d)>0.5?'neg':''}">${Math.abs(d)>0.5?fmt(d):'OK'}</td></tr>`};
+  const tn=t=>t==='qr'?'QR':'Transferencia';
+  box.innerHTML=`<table class="ctlt"><thead><tr><th></th><th class="n">Papel / tickets</th><th class="n">App del chofer</th><th class="n">Diferencia</th></tr></thead><tbody>${fila('transferencia','Transferencias')}${fila('qr','QR')}</tbody></table>`+
+    (r.sinApp.length?`<p class="ctlw"><b>Anotadas en papel y no en la app:</b> ${r.sinApp.map(a=>`${tn(a.tipo)} ${esc(fmt(a.monto))}${a.ref?' ('+esc(a.ref)+')':''}`).join(' · ')}</p>`:'')+
+    (r.sinPap.length?`<p class="ctlw"><b>Marcadas en la app y no en el papel:</b> ${r.sinPap.map(b=>`${esc(b.cli)}: ${tn(b.tipo)} ${esc(fmt(b.monto))}`).join(' · ')}</p>`:'')+
+    (r.ok?'<p class="note" style="color:var(--green);font-weight:600">Todas las transferencias y QR coinciden una por una con la app.</p>':'');
 }
 function lock(){const on=!!head.cerrado;
   $$('[data-head] input,[data-col] input,[data-col] select,.add,.del').forEach(el=>el.disabled=on)}
@@ -557,6 +588,11 @@ const opts=(list,val)=>{const l=[...list];if(val&&!l.includes(val))l.push(val);r
 const money=(k,l)=>`<label class="f"><span>${l}</span><input data-k="f.${k}" inputmode="decimal" placeholder="0" autocomplete="off"><em data-show="${k}"></em></label>`;
 const denList=d=>{const s=new Set(cfg.dens.map(Number));Object.keys(d.b||{}).forEach(k=>{if(parseInt(d.b[k]))s.add(Number(k))});return [...s].sort((a,b)=>b-a)};
 const bilTable=d=>`<table class="bil"><thead><tr><th>Billete</th><th class="n">Cantidad</th><th class="n">Subtotal</th></tr></thead><tbody>${denList(d).map(n=>`<tr><td>${fmt(n)}</td><td><input data-k="b.${n}" inputmode="numeric" placeholder="0" aria-label="Billetes de ${n}"></td><td class="n" data-sub="${n}"></td></tr>`).join('')}</tbody></table>${money('monedas','Monedas / sueltos')}`;
+const ctlBox=d=>`<details class="cli ctl"><summary data-r="ctlSum">Control de transferencias y QR (resumen en papel y tickets)</summary>
+  <p class="note" style="margin:0 0 8px">Anotá una por una las transferencias y QR del resumen en papel y de los tickets. Se cruzan con lo que el chofer marcó en la app. Con Enter pasás al renglón siguiente.</p>
+  <div class="ctlrows">${(d.ctl||[]).map((a,j)=>`<div class="ctlr"><select data-k="ctl.${j}.tipo" aria-label="Tipo"><option value="transferencia" ${a.tipo!=='qr'?'selected':''}>Transferencia</option><option value="qr" ${a.tipo==='qr'?'selected':''}>QR</option></select><input data-k="ctl.${j}.monto" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Monto"><input data-k="ctl.${j}.ref" placeholder="Cliente / n° de operación (opcional)" autocomplete="off" aria-label="Referencia"><button class="del" data-ctldel="${j}" aria-label="Quitar renglón">✕</button></div>`).join('')}</div>
+  <div class="ajb" style="margin:8px 0"><button class="add" data-ctl="transferencia">+ Transferencia</button><button class="add" data-ctl="qr">+ QR</button></div>
+  <div data-r="ctlRes"></div></details>`;
 const ajBox=(d,titulo)=>`<div class="aj"><span class="ajt">${titulo}</span>${(d.aj||[]).map((a,j)=>`<div class="ajr"><select data-k="aj.${j}.tipo" aria-label="Tipo"><option value="extra" ${a.tipo!=='desc'?'selected':''}>+ Extra</option><option value="desc" ${a.tipo==='desc'?'selected':''}>− Descuento</option></select><input data-k="aj.${j}.concepto" placeholder="Producto extra, envases, desc. mercadería…" autocomplete="off"><input data-k="aj.${j}.monto" inputmode="decimal" placeholder="0" autocomplete="off"><button class="del" data-ajdel="${j}" aria-label="Quitar renglón">✕</button></div>`).join('')}
   <div class="ajb"><button class="add" data-aj="extra">+ Cobro extra</button><button class="add" data-aj="desc">− Descuento</button></div></div>`;
 const resBox=`<div class="res"><div><small>Total a cobrar</small><b data-r="cob"></b></div><div><small>Efectivo que tiene que traer</small><b data-r="esp"></b></div><div><small>Efectivo contado</small><b data-r="ef"></b></div><span data-r="v" class="verdict"></span></div>`;
@@ -566,6 +602,7 @@ function card(col,{id,d,g},i){
     ${vsum(`${esc(g.camion)} · Viaje ${esc(g.viaje)}`,`${g.chofer?esc(g.chofer)+' · ':''}sincronizado con Control de Repartos`,'<span data-r="estadoViaje"></span>')}
     <div class="cbody"><div class="fields"><div class="sync"><table class="sum mini" data-r="sync"></table></div>
       <details class="cli"><summary data-r="cliCount"></summary><div class="scroll" data-r="clientes"></div></details>
+      ${ctlBox(d)}
       ${ajBox(d,'Ajustes en caja (lo que el chofer no cargó: productos extra, descuentos)')}
       <label class="f"><span>Notas</span><input data-k="nota" autocomplete="off"></label></div><div>${bilTable(d)}</div></div>${resBox}</details></div>`;
   if(col==='viajes'){const n=L.viajes.slice(0,i).filter(x=>!x.g&&x.d.camion===d.camion).length;
@@ -597,7 +634,7 @@ function card(col,{id,d,g},i){
 }
 const fill=(root,d,force)=>root.querySelectorAll('[data-k]').forEach(el=>{if(!force&&el===document.activeElement)return;const v=getK(d,el.dataset.k);
   if(el.tagName==='SELECT'){if(v!=null)el.value=v}else el.value=v??''});
-const sig=col=>L[col].map(x=>x.id+':'+(x.g?'s':'m')+':'+((x.d.aj||[]).length)).join('|');
+const sig=col=>L[col].map(x=>x.id+':'+(x.g?'s':'m')+':'+((x.d.aj||[]).length)+':'+((x.d.ctl||[]).length)).join('|');
 const lastSig={};
 function renderList(col){
   const box=$('#l'+col);lastSig[col]=sig(col);
@@ -612,6 +649,15 @@ function fillHead(force){const ce=conteoEf();$$('[data-hk]').forEach(el=>{if(!fo
 
 /* ---------- eventos ---------- */
 document.addEventListener('input',onEdit);document.addEventListener('change',onEdit);
+function addCtl(id,tipo,del){const it=L.viajes.find(x=>x.id===id);if(!it||head.cerrado)return;
+  if(!Array.isArray(it.d.ctl))it.d.ctl=[];
+  if(tipo)it.d.ctl.push({tipo,monto:'',ref:''});else it.d.ctl.splice(Number(del),1);
+  ensureHead();const obj=it.d;queueSave(`${dayPath()}/viajes/${it.id}`,()=>clone(obj),0);renderList('viajes');paint();
+  if(tipo)[...document.querySelectorAll(`#lviajes [data-id="${CSS.escape(id)}"] .ctlr [data-k$=monto]`)].at(-1)?.focus();}
+document.addEventListener('keydown',e=>{const el=e.target;if(e.key!=='Enter'||!/^ctl\.\d+\.(monto|ref)$/.test(el.dataset?.k||''))return;e.preventDefault();
+  const c=el.closest('[data-col]');const j=Number(el.dataset.k.split('.')[1]);const it=L.viajes.find(x=>x.id===c.dataset.id);if(!it)return;
+  const sig=c.querySelector(`[data-k="ctl.${j+1}.monto"]`);if(sig){sig.focus();return}
+  if(!num(it.d.ctl?.[j]?.monto))return;addCtl(it.id,it.d.ctl[j].tipo||'transferencia')});
 function onEdit(e){
   const el=e.target;
   if(el.dataset.rec){const card=el.closest('[data-emp]');if(!card)return;const n=card.dataset.emp;REC[n]=REC[n]||{};REC[n][el.dataset.rec]=el.value;const rp=recPath(),obj=REC;queueSave(rp,()=>clone(obj));paint();return}
@@ -629,6 +675,7 @@ function onEdit(e){
 document.addEventListener('click',async e=>{
   const t=e.target.closest('button');if(!t)return;
   if(t.dataset.t){$$('#tabs button').forEach(b=>b.classList.toggle('on',b===t));$$('section[data-tab]').forEach(s=>s.classList.toggle('on',s.dataset.tab===t.dataset.t));return}
+  if(t.dataset.ctl||t.dataset.ctldel!=null){const c=t.closest('[data-col]');addCtl(c.dataset.id,t.dataset.ctl,t.dataset.ctldel);return}
   if(t.dataset.aj||t.dataset.ajdel!=null){const c=t.closest('[data-col]');const it=L.viajes.find(x=>x.id===c.dataset.id);if(!it||head.cerrado)return;
     if(!Array.isArray(it.d.aj))it.d.aj=[];
     if(t.dataset.aj)it.d.aj.push({tipo:t.dataset.aj,concepto:'',monto:''});else it.d.aj.splice(Number(t.dataset.ajdel),1);
@@ -834,7 +881,7 @@ function subDay(){
   unsubs.push(db.doc(dp).onSnapshot(s=>{if(f!==fecha)return;if(!s.metadata.fromCache){clearTimeout(loadTimer);showMsg('')}
     if(pending.has(dp))return;if(!s.metadata.fromCache)headLoaded=true;headExists=s.exists;head=clone(s.data());renderConteo();fillHead(true);paint();syncRes()},fail));
   unsubs.push(onSnapshot(query(collection(fs,'entregas'),where('fecha','==',f)),s=>{if(f!==fecha)return;ENT=s.docs.map(d=>({id:d.id,...d.data()}));L.viajes=buildViajes();refreshList('viajes');paint()},fail));
-  unsubs.push(db.collection(`${dp}/viajes`).onSnapshot(s=>{if(f!==fecha)return;Object.keys(R).forEach(k=>delete R[k]);s.docs.forEach(d=>R[d.id]=d.data());L.viajes=buildViajes();refreshList('viajes');paint()},fail));
+  unsubs.push(db.collection(`${dp}/viajes`).onSnapshot(s=>{if(f!==fecha)return;Object.keys(R).forEach(k=>delete R[k]);s.docs.forEach(d=>R[d.id]=d.data());L.viajes.forEach(x=>{if(R[x.id]&&!pending.has(`${dp}/viajes/${x.id}`))x.d=clone(R[x.id])});L.viajes=buildViajes();refreshList('viajes');paint()},fail));
   for(const col of COLS){
     unsubs.push(db.collection(`${dp}/${col}`).orderBy('orden').onSnapshot(s=>{if(f!==fecha)return;
       const old=Object.fromEntries(L[col].map(x=>[x.id,x]));
