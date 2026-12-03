@@ -688,12 +688,13 @@ function estConteo(){
   Object.entries(q).forEach(([k,n])=>{const pf=tiene?(parseInt(prev.fajos?.[k])||0):0;const f=Math.max(0,Math.min(pf,Math.floor(n/100)));if(f)fajos[k]=String(f);const r=n-f*100;if(r)conteo[k]=String(r)});
   return{fajos,conteo,conteoMonedas:mon?String(mon):'',tiene,prev};
 }
-const autoC=()=>!head.conteoManual&&!head.cerrado;
+const conteoGuardado=()=>(billetes(head.fajos)+billetes(head.conteo)+num(head.conteoMonedas))>0;
+const autoC=()=>!head.conteoManual&&!head.cerrado&&!conteoGuardado();
 function conteoEf(){return autoC()?estConteo():{fajos:head.fajos||{},conteo:head.conteo||{},conteoMonedas:head.conteoMonedas||''}}
 function paintConteoNota(c){
   const n=$('#conteoNota'),b=$('#btnRecalc');b.hidden=c.auto||!!head.cerrado;
   if(head.cerrado){n.textContent='Billetes con los que cerró la caja. Mañana la caja arranca con estos billetes.';return}
-  if(!c.auto){n.textContent='Conteo corregido a mano: ya no se actualiza solo. Si querés que vuelva a sumar las entradas y pagos del día, tocá “Volver a calcular”.';return}
+  if(!c.auto){n.textContent='Conteo cargado a mano: ya no se actualiza solo. Si querés que vuelva a sumar las entradas y pagos del día, tocá “Volver a calcular”.';return}
   const e=c.ce;let t=e.tiene?`Se completa solo: billetes con los que cerró la caja el ${fechaLarga(e.prev.fecha)}, más lo que trajeron camiones y depósito, menos lo que se pagó a proveedores.`:
     (e.prev?`El ${fechaLarga(e.prev.fecha)} se cerró sin detalle de billetes, así que solo se suman los billetes que entraron hoy.`:'Se completa solo con los billetes que entran y salen en el día.');
   if(c.hayConteo&&c.difConteo>c.tol)t+=` Salieron ${fmt(c.difConteo)} sin detalle de billetes (gastos, sueldos, retiros, cambio o banco): corregí esos billetes para que dé OK.`;
