@@ -292,8 +292,9 @@
 
       <div class="card">
         <h2>Carga inicial de cajones</h2>
-        <div class="sub">Cuántos cajones de cada producto salen del depósito con este camión en este viaje. Si cargás el listado de FoxPro, se completa solo con los retornables del listado (podés corregirlo).</div>
+        <div class="sub">Cuántos cajones de cada producto salen del depósito con este camión en este viaje. Los cargás vos a mano.</div>
         <div id="cargaInicialRuta"></div>
+        <div id="cargaReferenciaListado" class="sub" style="margin-top:8px;"></div>
         <button class="btn btn-primary" style="margin-top:10px;" onclick="guardarRutaDelDia()">Confirmar reparto del día</button>
       </div>
     </div>
@@ -478,6 +479,10 @@
       <button class="close-x" onclick="closeSheet()">✕</button>
       <h3 id="sheetClientName">—</h3>
       <div class="addr" id="sheetClientAddr">—</div>
+      <details id="detalleMercaderiaBox" class="hidden" style="border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:14px; background:#faf9f4;">
+        <summary id="detalleMercaderiaTitulo" style="cursor:pointer; font-weight:700; font-size:14px;">📋 Mercadería del pedido</summary>
+        <div id="detalleMercaderiaLista" style="margin-top:8px;"></div>
+      </details>
       <div id="anticipoBanner" class="hidden" style="background:var(--green-bg); color:var(--green); border-radius:10px; padding:10px 12px; font-size:13px; margin-bottom:14px; font-weight:600;"></div>
 
       <div class="field">
@@ -636,7 +641,7 @@
 </div>
 
 <!-- ============ MODAL EDITAR CLIENTE (ADMIN) ============ -->
-<div id="editarClienteOverlay" class="overlay hidden" onclick="if(event.target===this)closeEditarClienteSheet()">
+<div id="editarClienteOverlay" class="overlay hidden" style="z-index:60;" onclick="if(event.target===this)closeEditarClienteSheet()">
   <div class="sheet">
     <div class="sheet-wrap">
       <button class="close-x" onclick="closeEditarClienteSheet()">✕</button>
@@ -660,6 +665,22 @@
       <div class="sub">Destildá los que no van. Podés corregir el monto o cambiar el cliente si no coincidió.</div>
       <div id="lectorFilas"></div>
       <button class="btn btn-primary btn-block" id="lectorBtnAgregar" style="margin-top:12px;" onclick="confirmarListado()">Agregar al reparto</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL CLIENTE NUEVO DESDE EL LISTADO (ADMIN) ============ -->
+<div id="lectorNuevoOverlay" class="overlay hidden" style="z-index:60;" onclick="if(event.target===this)cerrarLectorNuevo()">
+  <div class="sheet">
+    <div class="sheet-wrap">
+      <button class="close-x" onclick="cerrarLectorNuevo()">✕</button>
+      <h3>Cliente nuevo</h3>
+      <div class="sub">No estaba en tu lista. Corregí el nombre si hace falta y completá lo que tengas — el resto se puede editar después.</div>
+      <div class="field"><label>Nombre</label><input type="text" id="nlNombre"></div>
+      <div class="field"><label>N° de cliente (opcional)</label><input type="text" id="nlNumero"></div>
+      <div class="field"><label>Dirección (opcional)</label><input type="text" id="nlDireccion"></div>
+      <div class="field"><label>Teléfono (opcional)</label><input type="text" id="nlTelefono"></div>
+      <button class="btn btn-primary btn-block" onclick="guardarLectorNuevo()">Guardar cliente</button>
     </div>
   </div>
 </div>
@@ -1304,6 +1325,7 @@ async function guardarEditarCliente(){
     closeEditarClienteSheet();
     await loadClientes();
     renderClientesTab();
+    refrescarRevisionSiAbierta();
   } catch(err){
     console.error(err);
     alert('No se pudo guardar.\n\nError: ' + (err.code || err.message || err));
@@ -1468,6 +1490,11 @@ async function renderCargaInicialRuta(){
       cargaInicialRuta[inp.dataset.tipo] = parseFloat(inp.value) || 0;
     });
   });
+  const ref = document.getElementById('cargaReferenciaListado');
+  if(ref){
+    const t = cajonesTexto(cajonesReferenciaListado);
+    ref.innerHTML = t ? `📋 Referencia según el listado de FoxPro (no se carga solo): <b>${t}</b>` : '';
+  }
 }
 
 function quitarDeRuta(clienteId){
@@ -1561,8 +1588,10 @@ function confirmarAgregarClienteMonto(){
 /* =======================================================================
    LECTOR DE LISTADO (PDF de FoxPro) — arma el reparto leyendo el PDF
    ======================================================================= */
+let selectedItems = {};       // { clienteId: [ {cant, desc, unit, subtotal} ] } — detalle de mercadería leído del listado
 let selectedComprobante = {}; // { clienteId: '0001-00378424' }
 let lectorFilas = [];
+let cajonesReferenciaListado = {}; // solo de referencia, no se carga solo
 let comprobantesContados = new Set(); // comprobantes cuyos cajones ya se sumaron a la carga inicial (evita duplicar si se sube dos veces)         // filas del listado leído, para la pantalla de revisión
 
 function normNombre(s){
@@ -1592,7 +1621,7 @@ function parsearPaginaListado(items, ancho, estado){
       const txt = l.items.sort((a,b)=>a.x-b.x).map(i=>i.str).join(' ').replace(/\s+/g,' ').trim();
       const m = txt.match(/^([A-Z]{1,3})\s+(\d{2}\/\d{2}\/\d{4})\s+(\d{4}-\d{8})\s+(.+?)\s+\d{8}\s+(-?\d+(?:[.,]\d+)?)$/);
       if(m){
-        estado.actual = { tipo:m[1], fecha:m[2], comprobante:m[3], nombre:m[4].trim(), monto: parseFloat(m[5].replace(',','.')), cajones:{}, sumaItems:0 };
+        estado.actual = { tipo:m[1], fecha:m[2], comprobante:m[3], nombre:m[4].trim(), monto: parseFloat(m[5].replace(',','.')), cajones:{}, sumaItems:0, items:[] };
         estado.res.push(estado.actual);
         return;
       }
@@ -1600,12 +1629,45 @@ function parsearPaginaListado(items, ancho, estado){
       if(it && estado.actual){
         const cant = parseFloat(it[1]);
         estado.actual.sumaItems += parseFloat(it[5]);
+        estado.actual.items.push({ cant: cant, desc: it[3].trim(), unit: parseFloat(it[4]), subtotal: parseFloat(it[5]) });
         const tipo = tipoEnvaseDeArticulo(it[3]);
         if(tipo) estado.actual.cajones[tipo] = (estado.actual.cajones[tipo] || 0) + cant;
       }
     });
   });
   return estado.res;
+}
+
+/* Si un cliente aparece 2 veces (no entraron todos los ítems en una boleta), se junta en una sola fila:
+   suma los montos, los cajones y los ítems, y guarda ambos números de comprobante. */
+function juntarItems(items){
+  const mapa = {};
+  items.forEach(i=>{
+    const k = i.desc + '|' + i.unit;
+    if(mapa[k]){ mapa[k].cant += i.cant; mapa[k].subtotal += i.subtotal; }
+    else mapa[k] = { ...i };
+  });
+  return Object.values(mapa);
+}
+function agruparComprobantes(lista){
+  const grupos = [], porNombre = {};
+  lista.forEach(c=>{
+    const k = normNombre(c.nombre);
+    const g = porNombre[k];
+    if(!g){
+      const nuevo = { ...c, cajones:{ ...c.cajones }, items:[ ...c.items ], boletas:1 };
+      porNombre[k] = nuevo; grupos.push(nuevo);
+    } else {
+      g.monto += c.monto;
+      g.sumaItems += c.sumaItems;
+      g.comprobante += ' + ' + c.comprobante;
+      g.boletas++;
+      g.items = g.items.concat(c.items);
+      Object.entries(c.cajones).forEach(([t,v])=>{ g.cajones[t] = (g.cajones[t]||0) + v; });
+    }
+  });
+  grupos.forEach(g=>{ g.items = juntarItems(g.items); });
+  return grupos;
 }
 
 function candidatosCliente(nombrePdf){
@@ -1679,7 +1741,7 @@ async function onListadoPdfElegido(input){
       alert('No encontré comprobantes en este PDF. ¿Es el "Resumen de comprobantes" de FoxPro?');
       return;
     }
-    lectorFilas = comprobantes.map((c,i)=>{
+    lectorFilas = agruparComprobantes(comprobantes).map((c,i)=>{
       const cand = candidatosCliente(c.nombre);
       return { ...c, id:i, incluir: cand.estado !== 'sin', clienteId: cand.estado==='ok' ? cand.lista[0].id : (cand.lista[0]?.id || ''), estado: cand.estado, lista: cand.lista };
     });
@@ -1720,7 +1782,13 @@ function cajonesDeFilas(filas){
   return t;
 }
 
+function refrescarRevisionSiAbierta(){
+  const ov = document.getElementById('lectorOverlay');
+  if(ov && !ov.classList.contains('hidden')) renderRevisionListado();
+}
+
 function renderRevisionListado(){
+  lectorFilas.forEach(f=>{ f.lista = f.lista.map(c => CLIENTES.find(x=>x.id===c.id) || c); });
   const el = document.getElementById('lectorFilas');
   const fmt = n => '$' + Math.round(n).toLocaleString('es-AR');
   el.innerHTML = lectorFilas.map(f=>{
@@ -1739,7 +1807,11 @@ function renderRevisionListado(){
         <select onchange="lectorElegirCliente(${f.id}, this.value)" style="flex:1; min-width:180px; font-size:13px;">${opcionesClienteHtml(f.lista, f.clienteId)}</select>
         <input type="text" placeholder="Buscar otro cliente…" oninput="lectorBuscar(${f.id}, this.value)" style="width:150px; font-size:13px; padding:6px 8px;">
       </div>
-      <div style="margin-left:26px; font-size:11.5px; color:var(--ink-soft);">Comprobante ${f.comprobante}${cajonesTexto(f.cajones) ? ' · 📦 ' + cajonesTexto(f.cajones) : ''}</div>
+      <div style="display:flex; gap:6px; margin:6px 0 0 26px; flex-wrap:wrap;">
+        <button class="btn btn-ghost" style="padding:4px 10px; font-size:12px;" onclick="lectorNuevoCliente(${f.id})">➕ Crear cliente nuevo</button>
+        ${f.clienteId ? `<button class="btn btn-ghost" style="padding:4px 10px; font-size:12px;" onclick="lectorEditarCliente(${f.id})">✏️ Editar cliente</button>` : ''}
+      </div>
+      <div style="margin-left:26px; font-size:11.5px; color:var(--ink-soft);">${f.boletas>1 ? `<b>${f.boletas} boletas juntas:</b> ` : 'Comprobante '}${f.comprobante}${f.items?.length ? ' · ' + f.items.length + ' productos' : ''}${cajonesTexto(f.cajones) ? ' · 📦 ' + cajonesTexto(f.cajones) : ''}</div>
       ${avisoFila(f)}
     </div>`;
   }).join('');
@@ -1756,6 +1828,47 @@ function actualizarResumenLector(){
     (sinCliente ? ` · <span style="color:#8a1f1f;">${sinCliente} marcados sin cliente elegido</span>` : '') +
     (cajonesTexto(cajonesDeFilas(sel)) ? `<br>📦 Cajones que lleva el camión según el listado: <b>${cajonesTexto(cajonesDeFilas(sel))}</b>` : '');
   document.getElementById('lectorBtnAgregar').textContent = `Agregar ${sel.length} al reparto`;
+}
+
+let lectorNuevoFilaId = null;
+function tituloNombre(s){ return (s||'').toLowerCase().replace(/(^|\s)(\S)/g, (m,a,b)=>a+b.toUpperCase()); }
+function lectorNuevoCliente(id){
+  lectorNuevoFilaId = id;
+  document.getElementById('nlNumero').value = '';
+  document.getElementById('nlNombre').value = tituloNombre(lectorFilas[id].nombre);
+  document.getElementById('nlDireccion').value = '';
+  document.getElementById('nlTelefono').value = '';
+  document.getElementById('lectorNuevoOverlay').classList.remove('hidden');
+}
+function cerrarLectorNuevo(){
+  document.getElementById('lectorNuevoOverlay').classList.add('hidden');
+  lectorNuevoFilaId = null;
+}
+async function guardarLectorNuevo(){
+  const nombre = document.getElementById('nlNombre').value.trim();
+  if(!nombre){ toast('Cargá al menos el nombre del cliente'); return; }
+  const numero = document.getElementById('nlNumero').value.trim();
+  const direccion = document.getElementById('nlDireccion').value.trim();
+  const telefono = document.getElementById('nlTelefono').value.trim();
+  const { db, collection, addDoc } = window.__fb;
+  try{
+    const ref = await addDoc(collection(db,'clientes_reparto'), { numero, nombre, direccion, telefono, activo:true, envaseSaldo:{} });
+    await loadClientes();
+    const f = lectorFilas[lectorNuevoFilaId];
+    f.lista = [CLIENTES.find(c=>c.id===ref.id)].filter(Boolean);
+    f.clienteId = ref.id; f.estado = 'ok'; f.incluir = true;
+    cerrarLectorNuevo();
+    renderRevisionListado();
+    renderClientesTab();
+    toast(`${nombre} guardado como cliente nuevo`);
+  }catch(err){
+    console.error(err);
+    alert('No se pudo guardar el cliente.\n\nError: ' + (err.code || err.message || err));
+  }
+}
+function lectorEditarCliente(id){
+  const f = lectorFilas[id];
+  if(f.clienteId) openEditarClienteSheet(f.clienteId);
 }
 
 function lectorToggle(id, v){ lectorFilas[id].incluir = v; renderRevisionListado(); }
@@ -1783,28 +1896,24 @@ async function confirmarListado(){
   if(!sel.length){ toast('No hay clientes para agregar'); return; }
   const sumados = {};
   sel.forEach(f=>{
-    if(sumados[f.clienteId]){ sumados[f.clienteId].monto += f.monto; sumados[f.clienteId].comprobante += ' + ' + f.comprobante; }
-    else sumados[f.clienteId] = { monto:f.monto, comprobante:f.comprobante };
+    if(sumados[f.clienteId]){ sumados[f.clienteId].monto += f.monto; sumados[f.clienteId].comprobante += ' + ' + f.comprobante; sumados[f.clienteId].items = sumados[f.clienteId].items.concat(f.items||[]); }
+    else sumados[f.clienteId] = { monto:f.monto, comprobante:f.comprobante, items:[...(f.items||[])] };
   });
   Object.entries(sumados).forEach(([cid, d])=>{
     rutaSeleccion.add(cid);
     selectedMontoBoleta[cid] = d.monto;
     selectedComprobante[cid] = d.comprobante;
+    selectedItems[cid] = juntarItems(d.items);
   });
   const repetidos = sel.length - Object.keys(sumados).length;
+  // La carga inicial de cajones NO se completa sola: la carga el admin a mano. Acá solo se guarda una referencia.
   const nuevos = sel.filter(f=>!comprobantesContados.has(f.comprobante));
-  const sumaCajones = cajonesDeFilas(nuevos);
   nuevos.forEach(f=>comprobantesContados.add(f.comprobante));
+  const suma = cajonesDeFilas(nuevos);
+  Object.entries(suma).forEach(([t,v])=>{ cajonesReferenciaListado[t] = (cajonesReferenciaListado[t]||0) + v; });
   cerrarRevisionListado();
   renderRutas();
-  await renderCargaInicialRuta();
-  Object.entries(sumaCajones).forEach(([tipo, cant])=>{
-    if(!cant) return;
-    cargaInicialRuta[tipo] = (parseFloat(cargaInicialRuta[tipo]) || 0) + cant;
-    const inp = document.querySelector(`.cargaInicialInput[data-tipo="${tipo}"]`);
-    if(inp) inp.value = cargaInicialRuta[tipo];
-  });
-  toast(`Agregué ${Object.keys(sumados).length} clientes al reparto` + (repetidos ? ` (${repetidos} repetidos sumados)` : '') + (cajonesTexto(sumaCajones) ? ` · Carga inicial: ${cajonesTexto(cargaInicialRuta)}` : ''));
+  toast(`Agregué ${Object.keys(sumados).length} clientes al reparto` + (repetidos ? ` (${repetidos} repetidos sumados)` : ''));
 }
 
 async function guardarRutaDelDia(){
@@ -1831,7 +1940,7 @@ async function guardarRutaDelDia(){
     const entregaId = `${fecha}_${clienteId}_v${viaje}`;
     batchWrites.push(setDoc(doc(db,'entregas',entregaId), {
       fecha, viaje, clienteId, nombre:cliente.nombre, direccion:cliente.direccion||'',
-      numero:cliente.numero||'', telefono:cliente.telefono||'', camion, montoBoleta, choferNombre, anticipo, comprobante: selectedComprobante[clienteId] || null,
+      numero:cliente.numero||'', telefono:cliente.telefono||'', camion, montoBoleta, choferNombre, anticipo, comprobante: selectedComprobante[clienteId] || null, items: selectedItems[clienteId] || null,
       estado:'pendiente', formaPago:null, montos:{}, envases,
       envaseSaldoAlSalir: cliente.envaseSaldo || {},
       observaciones:'', horaEntrega:null
@@ -1847,7 +1956,9 @@ async function guardarRutaDelDia(){
   selectedPrestamo = {};
   selectedAnticipo = {};
   selectedComprobante = {};
+  selectedItems = {};
   comprobantesContados = new Set();
+  cajonesReferenciaListado = {};
   renderDashboard();
   renderRutas();
 }
@@ -3208,8 +3319,27 @@ function actualizarTotalACobrar(){
   return total;
 }
 
+function renderDetalleMercaderia(e){
+  const box = document.getElementById('detalleMercaderiaBox');
+  const items = e.items || [];
+  if(!items.length){ box.classList.add('hidden'); return; }
+  const fmtCant = n => Number.isInteger(n) ? String(n) : String(n).replace('.',',');
+  const total = items.reduce((s,i)=>s+(i.subtotal||0),0);
+  document.getElementById('detalleMercaderiaTitulo').textContent = `📋 Mercadería del pedido (${items.length} producto${items.length===1?'':'s'}) — tocá para ver`;
+  document.getElementById('detalleMercaderiaLista').innerHTML = items.map(i=>{
+    const ret = tipoEnvaseDeArticulo(i.desc);
+    return `<div style="display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-bottom:1px solid #ece9df; font-size:13.5px;">
+      <span><b>${fmtCant(i.cant)}</b> × ${i.desc}${ret ? ' <span class="badge ok" style="font-size:10px;">📦 cajón</span>' : ''}</span>
+      <span style="white-space:nowrap; color:var(--ink-soft);">$${Math.round(i.subtotal||0).toLocaleString('es-AR')}</span>
+    </div>`;
+  }).join('') + `<div style="display:flex; justify-content:space-between; padding-top:7px; font-weight:700;"><span>Total</span><span>$${Math.round(total).toLocaleString('es-AR')}</span></div>`;
+  box.classList.remove('hidden');
+  box.open = false;
+}
+
 function llenarSheet(e){
   selectedPago = null;
+  renderDetalleMercaderia(e);
   activeChoferNombre = e.choferNombre || null;
   const confirmarBtn = document.getElementById('confirmarEntregaBtn');
   confirmarBtn.disabled = false;
