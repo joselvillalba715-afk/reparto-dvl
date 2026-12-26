@@ -269,6 +269,13 @@
 
       <div class="card">
         <h2>Buscar clientes para agregar</h2>
+        <div style="margin-bottom:12px; padding:12px; border:1px dashed var(--line); border-radius:10px;">
+          <b style="font-size:14px;">📄 Cargar desde el listado de FoxPro (PDF)</b>
+          <div class="sub" style="margin:4px 0 8px;">Subí el PDF del "Resumen de comprobantes": la app lee cada cliente y su monto, y te muestra todo para revisar antes de agregarlo al reparto.</div>
+          <input type="file" id="listadoPdfInput" accept="application/pdf,.pdf" class="hidden" onchange="onListadoPdfElegido(this)">
+          <button class="btn btn-primary" onclick="document.getElementById('listadoPdfInput').click()">Elegir PDF del listado</button>
+          <span id="lectorEstado" class="sub" style="margin-left:8px;"></span>
+        </div>
         <div class="field">
           <label>Buscar cliente</label>
           <input type="text" id="rutaSearch" placeholder="Nombre, número o dirección..." oninput="renderBusquedaRutas()">
@@ -285,7 +292,7 @@
 
       <div class="card">
         <h2>Carga inicial de cajones</h2>
-        <div class="sub">Cuántos cajones de cada producto salen del depósito con este camión en este viaje.</div>
+        <div class="sub">Cuántos cajones de cada producto salen del depósito con este camión en este viaje. Si cargás el listado de FoxPro, se completa solo con los retornables del listado (podés corregirlo).</div>
         <div id="cargaInicialRuta"></div>
         <button class="btn btn-primary" style="margin-top:10px;" onclick="guardarRutaDelDia()">Confirmar reparto del día</button>
       </div>
@@ -639,6 +646,20 @@
       <div class="field"><label>Dirección</label><input type="text" id="editarClienteDireccion"></div>
       <div class="field"><label>Teléfono</label><input type="text" id="editarClienteTelefono"></div>
       <button class="btn btn-primary btn-block" onclick="guardarEditarCliente()">Guardar cambios</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL REVISIÓN DEL LISTADO PDF (ADMIN) ============ -->
+<div id="lectorOverlay" class="overlay hidden" onclick="if(event.target===this)cerrarRevisionListado()">
+  <div class="sheet">
+    <div class="sheet-wrap">
+      <button class="close-x" onclick="cerrarRevisionListado()">✕</button>
+      <h3>Revisá el listado leído</h3>
+      <div class="sub" id="lectorResumen"></div>
+      <div class="sub">Destildá los que no van. Podés corregir el monto o cambiar el cliente si no coincidió.</div>
+      <div id="lectorFilas"></div>
+      <button class="btn btn-primary btn-block" id="lectorBtnAgregar" style="margin-top:12px;" onclick="confirmarListado()">Agregar al reparto</button>
     </div>
   </div>
 </div>
@@ -1537,6 +1558,255 @@ function confirmarAgregarClienteMonto(){
   renderRutas();
 }
 
+/* =======================================================================
+   LECTOR DE LISTADO (PDF de FoxPro) — arma el reparto leyendo el PDF
+   ======================================================================= */
+let selectedComprobante = {}; // { clienteId: '0001-00378424' }
+let lectorFilas = [];
+let comprobantesContados = new Set(); // comprobantes cuyos cajones ya se sumaron a la carga inicial (evita duplicar si se sube dos veces)         // filas del listado leído, para la pantalla de revisión
+
+function normNombre(s){
+  return (s||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+}
+
+/* items: [{str,x,y}] de una página; ancho: ancho de la página; estado: {res, actual} se comparte entre páginas.
+   El listado viene en 2 columnas, así que se separa por posición horizontal antes de armar las líneas.
+   Además de la cabecera de cada comprobante, suma los cajones retornables (cantidad = cajones) por tipo. */
+function tipoEnvaseDeArticulo(desc){
+  if(/BUDWEISER|IGUANA/i.test(desc)) return 'Cerveza'; // vienen como cajón x12 sin decir RET, pero vuelven
+  if(!/\bRET\b|RETORNABLE/i.test(desc)) return null;
+  return /BRAHMA|QUILMES|STELLA|ANDES|PATAGONIA|IMPERIAL|CORONA|HEINEKEN|BUDWEISER|SCHNEIDER|AMSTEL|ISENBECK/i.test(desc) ? 'Cerveza' : 'Coca-Cola';
+}
+function parsearPaginaListado(items, ancho, estado){
+  estado = estado || { res:[], actual:null };
+  const corte = ancho * 0.46;
+  [items.filter(i=>i.x < corte), items.filter(i=>i.x >= corte)].forEach(col=>{
+    col.sort((a,b)=> (b.y-a.y) || (a.x-b.x));
+    const lineas = [];
+    col.forEach(it=>{
+      const ult = lineas[lineas.length-1];
+      if(ult && Math.abs(ult.y - it.y) <= 2.5) ult.items.push(it);
+      else lineas.push({ y: it.y, items:[it] });
+    });
+    lineas.forEach(l=>{
+      const txt = l.items.sort((a,b)=>a.x-b.x).map(i=>i.str).join(' ').replace(/\s+/g,' ').trim();
+      const m = txt.match(/^([A-Z]{1,3})\s+(\d{2}\/\d{2}\/\d{4})\s+(\d{4}-\d{8})\s+(.+?)\s+\d{8}\s+(-?\d+(?:[.,]\d+)?)$/);
+      if(m){
+        estado.actual = { tipo:m[1], fecha:m[2], comprobante:m[3], nombre:m[4].trim(), monto: parseFloat(m[5].replace(',','.')), cajones:{}, sumaItems:0 };
+        estado.res.push(estado.actual);
+        return;
+      }
+      const it = txt.match(/^(-?\d+\.\d{3})\s+(\d{12})\s+(.+?)\s+(?:UNIDAD\s+)?(-?\d+\.\d{3})\s+(-?\d+\.\d{2})$/);
+      if(it && estado.actual){
+        const cant = parseFloat(it[1]);
+        estado.actual.sumaItems += parseFloat(it[5]);
+        const tipo = tipoEnvaseDeArticulo(it[3]);
+        if(tipo) estado.actual.cajones[tipo] = (estado.actual.cajones[tipo] || 0) + cant;
+      }
+    });
+  });
+  return estado.res;
+}
+
+function candidatosCliente(nombrePdf){
+  const n = normNombre(nombrePdf);
+  if(!n) return { estado:'sin', lista:[] };
+  const exactos = CLIENTES.filter(c => normNombre(c.nombre) === n);
+  if(exactos.length === 1) return { estado:'ok', lista:exactos };
+  if(exactos.length > 1) return { estado:'revisar', lista:exactos };
+  const tokens = n.split(' ').sort().join(' ');
+  const mismosTokens = CLIENTES.filter(c => normNombre(c.nombre).split(' ').sort().join(' ') === tokens);
+  if(mismosTokens.length === 1) return { estado:'ok', lista:mismosTokens };
+  if(mismosTokens.length > 1) return { estado:'revisar', lista:mismosTokens };
+  const tp = n.split(' ');
+  const parecidos = CLIENTES.map(c=>{
+    const tc = normNombre(c.nombre).split(' ');
+    const comunes = tp.filter(t=>tc.includes(t)).length;
+    return { c, score: comunes / Math.max(tp.length, tc.length), comunes };
+  }).filter(x => x.comunes >= 2 || (x.comunes >= 1 && tp.length === 1))
+    .sort((a,b)=>b.score-a.score).slice(0,8).map(x=>x.c);
+  return { estado: parecidos.length ? 'revisar' : 'sin', lista: parecidos };
+}
+
+let pdfjsCargando = null;
+function cargarPdfJs(){
+  if(window.pdfjsLib && window.pdfjsLib.__listo) return Promise.resolve(window.pdfjsLib);
+  if(pdfjsCargando) return pdfjsCargando;
+  const BASE = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  pdfjsCargando = new Promise((resolve, reject)=>{
+    const s = document.createElement('script');
+    s.src = BASE + 'pdf.min.js';
+    s.onload = async ()=>{
+      try{
+        const r = await fetch(BASE + 'pdf.worker.min.js');
+        const blob = new Blob([await r.text()], { type:'text/javascript' });
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
+      }catch(e){ window.pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + 'pdf.worker.min.js'; }
+      window.pdfjsLib.__listo = true;
+      resolve(window.pdfjsLib);
+    };
+    s.onerror = ()=>{ pdfjsCargando = null; reject(new Error('No se pudo cargar el lector de PDF (revisá la conexión).')); };
+    document.head.appendChild(s);
+  });
+  return pdfjsCargando;
+}
+
+async function onListadoPdfElegido(input){
+  const file = input.files && input.files[0];
+  input.value = '';
+  if(!file) return;
+  const estado = document.getElementById('lectorEstado');
+  estado.textContent = 'Leyendo el listado…';
+  try{
+    const pdfjs = await cargarPdfJs();
+    const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const estadoParseo = { res:[], actual:null }; let comprobantes = [], textoTotal = 0;
+    for(let p=1; p<=pdf.numPages; p++){
+      const page = await pdf.getPage(p);
+      const tc = await page.getTextContent();
+      const items = tc.items.filter(i=>i.str && i.str.trim()).map(i=>({ str:i.str, x:i.transform[4], y:i.transform[5] }));
+      textoTotal += items.length;
+      parsearPaginaListado(items, page.view[2], estadoParseo);
+    }
+    comprobantes = estadoParseo.res;
+    if(textoTotal < 10){
+      estado.textContent = '';
+      alert('Este PDF no tiene texto legible (parece una imagen escaneada). Probá exportar el listado de nuevo desde FoxPro con "Microsoft Print to PDF".');
+      return;
+    }
+    if(!comprobantes.length){
+      estado.textContent = '';
+      alert('No encontré comprobantes en este PDF. ¿Es el "Resumen de comprobantes" de FoxPro?');
+      return;
+    }
+    lectorFilas = comprobantes.map((c,i)=>{
+      const cand = candidatosCliente(c.nombre);
+      return { ...c, id:i, incluir: cand.estado !== 'sin', clienteId: cand.estado==='ok' ? cand.lista[0].id : (cand.lista[0]?.id || ''), estado: cand.estado, lista: cand.lista };
+    });
+    estado.textContent = '';
+    abrirRevisionListado();
+  }catch(e){
+    console.error(e);
+    estado.textContent = '';
+    alert('No pude leer el PDF: ' + (e.message || e));
+  }
+}
+
+function opcionesClienteHtml(lista, seleccionado){
+  return `<option value="">— Elegir cliente —</option>` + lista.map(c=>
+    `<option value="${c.id}" ${c.id===seleccionado?'selected':''}>${c.nombre}${c.direccion?' · '+c.direccion:''}</option>`).join('');
+}
+
+function abrirRevisionListado(){
+  renderRevisionListado();
+  document.getElementById('lectorOverlay').classList.remove('hidden');
+}
+function cerrarRevisionListado(){
+  document.getElementById('lectorOverlay').classList.add('hidden');
+}
+
+function cajonesTexto(c){
+  return Object.entries(c||{}).filter(([,v])=>v).map(([t,v])=>`${t}: ${formatCajones(t, v)}`).join(' · ');
+}
+function avisoFila(f){
+  let msg = '';
+  if(!f.sumaItems) msg = 'Este comprobante no trae detalle de productos (¿es un cobro y no un pedido?). Revisalo antes de agregarlo.';
+  else if(Math.abs(f.sumaItems - f.monto) >= 1) msg = `Los productos suman $${Math.round(f.sumaItems).toLocaleString('es-AR')} y el total dice $${Math.round(f.monto).toLocaleString('es-AR')}. Revisalo.`;
+  return msg ? `<div style="margin:3px 0 0 26px; font-size:12px; color:#8a1f1f;">⚠ ${msg}</div>` : '';
+}
+function cajonesDeFilas(filas){
+  const t = {};
+  filas.forEach(f=>Object.entries(f.cajones||{}).forEach(([k,v])=>{ t[k] = (t[k]||0) + v; }));
+  return t;
+}
+
+function renderRevisionListado(){
+  const el = document.getElementById('lectorFilas');
+  const fmt = n => '$' + Math.round(n).toLocaleString('es-AR');
+  el.innerHTML = lectorFilas.map(f=>{
+    const badge = f.estado==='ok' ? `<span class="badge ok">Coincide</span>`
+      : f.estado==='revisar' ? `<span class="badge" style="background:#fff3cd; color:#7a5a00;">Revisar</span>`
+      : `<span class="badge" style="background:#fde2e2; color:#8a1f1f;">No encontrado</span>`;
+    return `
+    <div style="padding:9px 0; border-bottom:1px solid #ece9df; ${f.incluir?'':'opacity:.55;'}">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <input type="checkbox" ${f.incluir?'checked':''} onchange="lectorToggle(${f.id}, this.checked)" style="width:18px; height:18px;">
+        <b style="flex:1; min-width:140px; font-size:14px;">${f.nombre}</b>
+        ${badge}
+        <input type="number" min="0" value="${f.monto}" onchange="lectorMonto(${f.id}, this.value)" style="width:100px; font-size:13px; padding:6px 8px;">
+      </div>
+      <div style="display:flex; gap:6px; margin:6px 0 0 26px; flex-wrap:wrap;">
+        <select onchange="lectorElegirCliente(${f.id}, this.value)" style="flex:1; min-width:180px; font-size:13px;">${opcionesClienteHtml(f.lista, f.clienteId)}</select>
+        <input type="text" placeholder="Buscar otro cliente…" oninput="lectorBuscar(${f.id}, this.value)" style="width:150px; font-size:13px; padding:6px 8px;">
+      </div>
+      <div style="margin-left:26px; font-size:11.5px; color:var(--ink-soft);">Comprobante ${f.comprobante}${cajonesTexto(f.cajones) ? ' · 📦 ' + cajonesTexto(f.cajones) : ''}</div>
+      ${avisoFila(f)}
+    </div>`;
+  }).join('');
+  actualizarResumenLector();
+}
+
+function actualizarResumenLector(){
+  const fmt = n => '$' + Math.round(n).toLocaleString('es-AR');
+  const sel = lectorFilas.filter(f=>f.incluir && f.clienteId);
+  const sinCliente = lectorFilas.filter(f=>f.incluir && !f.clienteId).length;
+  const total = sel.reduce((s,f)=>s+(f.monto||0),0);
+  document.getElementById('lectorResumen').innerHTML =
+    `Leí <b>${lectorFilas.length}</b> comprobantes · se agregan <b>${sel.length}</b> por <b>${fmt(total)}</b>` +
+    (sinCliente ? ` · <span style="color:#8a1f1f;">${sinCliente} marcados sin cliente elegido</span>` : '') +
+    (cajonesTexto(cajonesDeFilas(sel)) ? `<br>📦 Cajones que lleva el camión según el listado: <b>${cajonesTexto(cajonesDeFilas(sel))}</b>` : '');
+  document.getElementById('lectorBtnAgregar').textContent = `Agregar ${sel.length} al reparto`;
+}
+
+function lectorToggle(id, v){ lectorFilas[id].incluir = v; renderRevisionListado(); }
+function lectorMonto(id, v){ lectorFilas[id].monto = parseFloat(v) || 0; actualizarResumenLector(); }
+function lectorElegirCliente(id, v){
+  const f = lectorFilas[id]; f.clienteId = v;
+  if(v){ f.estado = 'ok'; f.incluir = true; }
+  renderRevisionListado();
+}
+let lectorBuscarTimer = null;
+function lectorBuscar(id, q){
+  clearTimeout(lectorBuscarTimer);
+  lectorBuscarTimer = setTimeout(()=>{
+    const n = normNombre(q);
+    if(n.length < 2) return;
+    const f = lectorFilas[id];
+    f.lista = CLIENTES.filter(c => normNombre(c.nombre).includes(n)).slice(0,30);
+    const fila = document.querySelectorAll('#lectorFilas select')[id];
+    if(fila) fila.innerHTML = opcionesClienteHtml(f.lista, f.clienteId);
+  }, 250);
+}
+
+async function confirmarListado(){
+  const sel = lectorFilas.filter(f=>f.incluir && f.clienteId);
+  if(!sel.length){ toast('No hay clientes para agregar'); return; }
+  const sumados = {};
+  sel.forEach(f=>{
+    if(sumados[f.clienteId]){ sumados[f.clienteId].monto += f.monto; sumados[f.clienteId].comprobante += ' + ' + f.comprobante; }
+    else sumados[f.clienteId] = { monto:f.monto, comprobante:f.comprobante };
+  });
+  Object.entries(sumados).forEach(([cid, d])=>{
+    rutaSeleccion.add(cid);
+    selectedMontoBoleta[cid] = d.monto;
+    selectedComprobante[cid] = d.comprobante;
+  });
+  const repetidos = sel.length - Object.keys(sumados).length;
+  const nuevos = sel.filter(f=>!comprobantesContados.has(f.comprobante));
+  const sumaCajones = cajonesDeFilas(nuevos);
+  nuevos.forEach(f=>comprobantesContados.add(f.comprobante));
+  cerrarRevisionListado();
+  renderRutas();
+  await renderCargaInicialRuta();
+  Object.entries(sumaCajones).forEach(([tipo, cant])=>{
+    if(!cant) return;
+    cargaInicialRuta[tipo] = (parseFloat(cargaInicialRuta[tipo]) || 0) + cant;
+    const inp = document.querySelector(`.cargaInicialInput[data-tipo="${tipo}"]`);
+    if(inp) inp.value = cargaInicialRuta[tipo];
+  });
+  toast(`Agregué ${Object.keys(sumados).length} clientes al reparto` + (repetidos ? ` (${repetidos} repetidos sumados)` : '') + (cajonesTexto(sumaCajones) ? ` · Carga inicial: ${cajonesTexto(cargaInicialRuta)}` : ''));
+}
+
 async function guardarRutaDelDia(){
   const fecha = document.getElementById('rutaFecha').value || todayStr();
   const camion = document.getElementById('rutaCamionGlobal')?.value;
@@ -1561,7 +1831,7 @@ async function guardarRutaDelDia(){
     const entregaId = `${fecha}_${clienteId}_v${viaje}`;
     batchWrites.push(setDoc(doc(db,'entregas',entregaId), {
       fecha, viaje, clienteId, nombre:cliente.nombre, direccion:cliente.direccion||'',
-      numero:cliente.numero||'', telefono:cliente.telefono||'', camion, montoBoleta, choferNombre, anticipo,
+      numero:cliente.numero||'', telefono:cliente.telefono||'', camion, montoBoleta, choferNombre, anticipo, comprobante: selectedComprobante[clienteId] || null,
       estado:'pendiente', formaPago:null, montos:{}, envases,
       envaseSaldoAlSalir: cliente.envaseSaldo || {},
       observaciones:'', horaEntrega:null
@@ -1576,6 +1846,8 @@ async function guardarRutaDelDia(){
   selectedMontoBoleta = {};
   selectedPrestamo = {};
   selectedAnticipo = {};
+  selectedComprobante = {};
+  comprobantesContados = new Set();
   renderDashboard();
   renderRutas();
 }
