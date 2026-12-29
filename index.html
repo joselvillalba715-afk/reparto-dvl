@@ -84,6 +84,18 @@
   .badge.debe{background:var(--red-bg); color:var(--red);}
   .badge.rechazado{background:var(--red-bg); color:var(--red);}
   .badge.ok{background:var(--green-bg); color:var(--green);}
+  .badge.pg-efectivo{background:#e4efe0; color:#2f6b3f;}
+  .badge.pg-transferencia{background:#dce8f5; color:#1f4a7a;}
+  .badge.pg-qr{background:#ece4f6; color:#5b3f8a;}
+  .badge.pg-mixto{background:#fde9c9; color:#8a5200;}
+  .badge.pg-saldo{background:#f6e4e0; color:#a53d3d;}
+  .badge.pg-pendiente{background:#eeeeea; color:#6b6e66;}
+  tr.fila-efectivo td:first-child{box-shadow:inset 5px 0 0 #2f6b3f;}
+  tr.fila-transferencia td:first-child{box-shadow:inset 5px 0 0 #2f78c4;}
+  tr.fila-qr td:first-child{box-shadow:inset 5px 0 0 #7a55b8;}
+  tr.fila-mixto td:first-child{box-shadow:inset 5px 0 0 #e08a1e;}
+  tr.fila-saldo td:first-child{box-shadow:inset 5px 0 0 #a53d3d;}
+  tr.fila-saldo{background:#fbf1ee;}
 
   /* ---------- Vista chofer ---------- */
   .route-list{display:flex; flex-direction:column; gap:10px;}
@@ -2084,16 +2096,17 @@ async function renderDashboard(){
         <div style="display:flex; justify-content:flex-end; margin:10px 0 6px;">
           <button class="btn btn-ghost" style="padding:6px 12px; font-size:12px;" onclick="event.preventDefault(); openAgregarClienteViaje('${g.camion}', ${g.viaje})">+ Agregar cliente</button>
         </div>
+        ${leyendaPagosHtml()}
         <table>
           <thead><tr><th>Cliente</th><th>Estado</th><th>Boleta</th><th>Total cobrado</th><th>Pago</th><th>Envases</th><th>Transferencia</th><th></th></tr></thead>
           <tbody>
             ${g.lista.map(e=>`
-              <tr>
+              <tr class="fila-${categoriaPago(e).cat}">
                 <td>${e.nombre}</td>
                 <td>${estadoBadge(e)}</td>
                 <td>${e.montoBoleta ? '$'+e.montoBoleta : '—'}</td>
                 <td>${e.estado==='entregado' ? '$'+(e.totalCobrado ?? e.montoBoleta ?? 0) : '—'}</td>
-                <td>${pagoLabel(e)}</td>
+                <td>${pagoBadgeAdmin(e)}</td>
                 <td>${envLabel(e)}</td>
                 <td>${anticipoCell(e)}</td>
                 <td>${e.estado==='entregado' || e.estado==='rechazado' ? `<button class="btn btn-ghost" style="padding:5px 10px; font-size:12px;" onclick="openSheetAdmin('${e.id}')">Corregir</button>` : ''}</td>
@@ -2229,6 +2242,54 @@ function pagoLabel(e){
   const labels = {efectivo:'Efectivo', transferencia:'Transferencia', qr:'QR', no_pago:'No pagó / cta.cte.'};
   return labels[e.formaPago] || '—';
 }
+/* Indicador de color por forma de pago, para ver de un vistazo quién pagó cómo y quién dejó saldo */
+const money = n => '$' + Math.round(n||0).toLocaleString('es-AR');
+function categoriaPago(e){
+  if(e.estado==='rechazado') return { cat:'rechazado', saldo:0 };
+  if(e.estado!=='entregado'){
+    if(e.anticipo) return { cat: e.anticipo.tipo==='total' ? 'transferencia' : 'mixto', saldo:0, adelantado:true };
+    return { cat:'pendiente', saldo:0 };
+  }
+  const total = e.totalCobrado ?? e.montoBoleta ?? 0;
+  if(e.formaPago==='no_pago') return { cat:'saldo', saldo:total };
+  if(e.formaPago==='mixto'){
+    const m = e.montos || {};
+    const pagado = (m.efectivo||0) + (m.transferencia||0) + (m.qr||0);
+    const saldo = Math.max(0, total - pagado);
+    return { cat: saldo>0 ? 'saldo' : 'mixto', saldo, mixto:true };
+  }
+  return { cat: e.formaPago || 'pendiente', saldo:0 };
+}
+function pagoBadgeAdmin(e){
+  const c = categoriaPago(e);
+  if(c.cat==='rechazado') return `<span class="badge pg-pendiente">Rechazado</span>`;
+  if(c.cat==='pendiente') return `<span class="badge pg-pendiente">—</span>`;
+  if(c.adelantado){
+    return c.cat==='transferencia'
+      ? `<span class="badge pg-transferencia">🏦 Transfirió el total (adelantado)</span>`
+      : `<span class="badge pg-mixto">Transfirió una parte (adelantado)</span>`;
+  }
+  const m = e.montos || {};
+  if(e.formaPago==='mixto'){
+    const partes = [];
+    if(m.efectivo) partes.push(`<span class="badge pg-efectivo">💵 ${money(m.efectivo)}</span>`);
+    if(m.transferencia) partes.push(`<span class="badge pg-transferencia">🏦 ${money(m.transferencia)}</span>`);
+    if(m.qr) partes.push(`<span class="badge pg-qr">▦ ${money(m.qr)}</span>`);
+    if(c.saldo>0) partes.push(`<span class="badge pg-saldo">⚠ Dejó saldo ${money(c.saldo)}</span>`);
+    return `<div style="display:flex; gap:4px; flex-wrap:wrap; align-items:center;"><span class="badge pg-mixto">Mixto</span>${partes.join('')}</div>`;
+  }
+  if(c.cat==='saldo') return `<span class="badge pg-saldo">⚠ No pagó — saldo ${money(c.saldo)}</span>`;
+  if(c.cat==='efectivo') return `<span class="badge pg-efectivo">💵 Efectivo</span>`;
+  if(c.cat==='transferencia') return `<span class="badge pg-transferencia">🏦 Transferencia</span>`;
+  if(c.cat==='qr') return `<span class="badge pg-qr">▦ QR</span>`;
+  return '—';
+}
+function leyendaPagosHtml(){
+  return `<div style="display:flex; gap:6px; flex-wrap:wrap; margin:4px 0 10px; font-size:11px;">
+    <span class="badge pg-efectivo">💵 Efectivo</span><span class="badge pg-transferencia">🏦 Transferencia</span><span class="badge pg-qr">▦ QR</span><span class="badge pg-mixto">Mixto</span><span class="badge pg-saldo">⚠ Dejó saldo / no pagó</span><span class="badge pg-pendiente">Pendiente</span>
+  </div>`;
+}
+
 function envLabel(e){
   if(e.estado!=='entregado') return '—';
   const envases = e.envases || {};
